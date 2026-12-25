@@ -13,10 +13,11 @@ import {
 } from '../services/recommendation.service.js';
 import { Job } from '../models/Job.js';
 import { z } from 'zod';
-import { assertAllowedExtension, assertFileSignature } from '../utils/fileValidation.js';
+import { assertAllowedExtension, assertFileSignature, sanitizeFileName } from '../utils/fileValidation.js';
+import { objectIdSchema } from '../middleware/validate.js';
 
 export const generateResumeSchema = z.object({
-  jobId: z.string().min(1),
+  jobId: objectIdSchema,
 });
 
 export async function uploadResume(req: Request, res: Response, next: NextFunction): Promise<void> {
@@ -38,7 +39,7 @@ export async function uploadResume(req: Request, res: Response, next: NextFuncti
 
     const resume = await Resume.create({
       userId,
-      fileName: req.file.originalname,
+      fileName: sanitizeFileName(req.file.originalname),
       fileUrl: url,
       publicId,
       rawText,
@@ -148,7 +149,9 @@ export async function generateResumeHandler(req: Request, res: Response, next: N
 
     const newResume = await Resume.create({
       userId,
-      fileName: `resume-${job.company}-${job.title}.txt`,
+      fileName: sanitizeFileName(
+        `resume-${job.company.replace(/[/\\]/g, '_')}-${job.title.replace(/[/\\]/g, '_')}.txt`
+      ),
       fileUrl: url,
       publicId,
       rawText: generated.content,

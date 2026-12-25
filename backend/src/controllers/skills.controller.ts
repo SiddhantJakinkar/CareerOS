@@ -9,11 +9,16 @@ import { AppError } from '../middleware/errorHandler.js';
 import { getDefaultTargetRole, getStreamLabel } from '../constants/academicStreams.js';
 
 export const skillGapSchema = z.object({
-  targetRole: z.string().optional(),
+  targetRole: z.string().trim().max(120).optional(),
 });
 
 export const roadmapSchema = z.object({
-  targetRole: z.string().min(1),
+  targetRole: z.string().trim().min(1).max(120),
+});
+
+export const updateRoadmapSchema = z.object({
+  weekIndex: z.number().int().min(0).max(104),
+  completed: z.boolean(),
 });
 
 export async function getSkillGap(req: Request, res: Response, next: NextFunction): Promise<void> {
@@ -118,9 +123,11 @@ export async function updateRoadmapProgress(req: Request, res: Response, next: N
     const roadmap = await Roadmap.findOne({ _id: req.params.id, userId: req.user!.userId });
     if (!roadmap) throw new AppError('Roadmap not found', 404);
 
-    if (roadmap.weeks[weekIndex]) {
-      roadmap.weeks[weekIndex].completed = completed;
+    if (weekIndex < 0 || weekIndex >= roadmap.weeks.length || !roadmap.weeks[weekIndex]) {
+      throw new AppError('Invalid weekIndex', 400);
     }
+
+    roadmap.weeks[weekIndex].completed = completed;
 
     const completedWeeks = roadmap.weeks.filter((w) => w.completed).length;
     roadmap.progress = Math.round((completedWeeks / roadmap.totalWeeks) * 100);

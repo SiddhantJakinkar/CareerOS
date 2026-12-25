@@ -5,6 +5,7 @@ import { Interview } from '../models/Interview.js';
 import { CodingResult } from '../models/CodingResult.js';
 import { Resume } from '../models/Resume.js';
 import { getAssessmentScoreLabel } from '../constants/academicStreams.js';
+import { escapeRegex } from '../utils/sanitize.js';
 
 export interface PlacementOverview {
   totalStudents: number;
@@ -50,14 +51,18 @@ export interface PlacementOverview {
   }>;
 }
 
-export async function getPlacementOverview(college?: string): Promise<PlacementOverview> {
+export async function getPlacementOverview(
+  college?: string,
+  exactCollegeMatch = false
+): Promise<PlacementOverview> {
   const userQuery: Record<string, unknown> = { role: 'user', onboardingCompleted: true };
   const users = await User.find(userQuery).select('name email _id');
   const userIds = users.map((u) => u._id);
 
   const profileQuery: Record<string, unknown> = { userId: { $in: userIds } };
   if (college) {
-    profileQuery['education.collegeName'] = { $regex: college, $options: 'i' };
+    const pattern = exactCollegeMatch ? `^${escapeRegex(college.trim())}$` : escapeRegex(college);
+    profileQuery['education.collegeName'] = { $regex: pattern, $options: 'i' };
   }
 
   const profiles = await Profile.find(profileQuery).populate('userId', 'name email');
@@ -185,9 +190,9 @@ export async function getPlacementOverview(college?: string): Promise<PlacementO
   };
 }
 
-export async function getStudentDetail(userId: string) {
+export async function getStudentDetail(userId: string, scopedCollege?: string) {
   const [user, profile, applications, interviews, codingResults, resume] = await Promise.all([
-    User.findById(userId).select('name email createdAt'),
+    User.findOne({ _id: userId, role: 'user' }).select('name email createdAt'),
     Profile.findOne({ userId }),
     Application.find({ userId }).populate('jobId').sort({ updatedAt: -1 }),
     Interview.find({ userId }).sort({ createdAt: -1 }).limit(10),
@@ -196,6 +201,12 @@ export async function getStudentDetail(userId: string) {
   ]);
 
   if (!user || !profile) return null;
+  if (
+    scopedCollege &&
+    profile.education?.collegeName?.trim().toLowerCase() !== scopedCollege.trim().toLowerCase()
+  ) {
+    return null;
+  }
 
   return { user, profile, applications, interviews, codingResults, resume };
 }

@@ -15,27 +15,29 @@ import { logActivity } from '../services/recommendation.service.js';
 import { finalizeInterview } from './interview.controller.helpers.js';
 import { DOMAIN_LABELS, type InterviewDomainId } from '../constants/interviewDomains.js';
 import { env } from '../config/env.js';
+import { assertAllowedExtension, assertFileSignature } from '../utils/fileValidation.js';
+import { objectIdSchema } from '../middleware/validate.js';
 
 export const createInviteSchema = z.object({
   domain: z.enum(INTERVIEW_DOMAIN_IDS),
-  jobTitle: z.string().min(2).max(120),
-  companyName: z.string().min(2).max(120),
-  targetRole: z.string().optional(),
+  jobTitle: z.string().trim().min(2).max(120),
+  companyName: z.string().trim().min(2).max(120),
+  targetRole: z.string().trim().max(120).optional(),
   expiresInDays: z.coerce.number().min(1).max(30).default(7),
   maxQuestions: z.coerce.number().min(3).max(10).default(6),
 });
 
 export const startLiveSchema = z.object({
   domain: z.enum(INTERVIEW_DOMAIN_IDS).optional(),
-  inviteToken: z.string().optional(),
-  jobId: z.string().optional(),
-  jobTitle: z.string().optional(),
-  companyName: z.string().optional(),
+  inviteToken: z.string().trim().regex(/^[a-f0-9]{16,128}$/, 'Invalid invite token').optional(),
+  jobId: objectIdSchema.optional(),
+  jobTitle: z.string().trim().max(120).optional(),
+  companyName: z.string().trim().max(120).optional(),
 });
 
 export const liveTurnSchema = z.object({
-  interviewId: z.string().min(1),
-  transcript: z.string().optional(),
+  interviewId: objectIdSchema,
+  transcript: z.string().max(15000).optional(),
   skipped: z
     .union([z.boolean(), z.string()])
     .optional()
@@ -48,7 +50,7 @@ export const liveTurnSchema = z.object({
     .union([z.boolean(), z.string()])
     .optional()
     .transform((v) => v === true || v === 'true'),
-  durationSeconds: z.coerce.number().optional(),
+  durationSeconds: z.coerce.number().min(0).max(3600).optional(),
 });
 
 export async function createInterviewInvite(
@@ -168,6 +170,11 @@ export async function liveTurn(req: Request, res: Response, next: NextFunction):
   try {
     const userId = req.user!.userId;
     const body = req.body as z.infer<typeof liveTurnSchema>;
+
+    if (req.file) {
+      assertAllowedExtension(req.file.originalname, ['mp3', 'wav', 'webm', 'ogg', 'm4a', 'mp4']);
+      assertFileSignature(req.file.buffer, req.file.mimetype);
+    }
 
     const result = await processLiveTurn(userId, body.interviewId, {
       transcript: body.transcript,

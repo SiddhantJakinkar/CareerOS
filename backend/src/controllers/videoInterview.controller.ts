@@ -9,8 +9,8 @@ import {
 import { AppError } from '../middleware/errorHandler.js';
 
 export const videoUploadSchema = z.object({
-  title: z.string().optional(),
-  domain: z.string().default('general'),
+  title: z.string().trim().max(120).optional(),
+  domain: z.string().trim().max(60).default('general'),
 });
 
 export async function uploadVideo(req: Request, res: Response, next: NextFunction): Promise<void> {

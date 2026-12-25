@@ -10,6 +10,6 @@ const router = Router();
 router.use(authenticate);
 
 router.post('/transcribe', uploadLimiter, uploadAudio.single('audio'), transcribeVoice);
-router.post('/evaluate', aiLimiter, uploadAudio.single('audio'), validate(voiceEvaluateSchema), evaluateVoice);
+router.post('/evaluate', uploadLimiter, aiLimiter, uploadAudio.single('audio'), validate(voiceEvaluateSchema), evaluateVoice);
 
 export default router;

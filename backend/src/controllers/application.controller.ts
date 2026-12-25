@@ -10,22 +10,22 @@ import { AppError } from '../middleware/errorHandler.js';
 import { logActivity, createNotification } from '../services/recommendation.service.js';
 
 export const applicationSchema = z.object({
-  jobId: z.string().min(1),
+  jobId: z.string().regex(/^[0-9a-fA-F]{24}$/, 'Invalid jobId'),
   status: z
     .enum(['saved', 'applied', 'interview_scheduled', 'technical_round', 'hr_round', 'rejected', 'selected', 'offer_received'])
     .optional(),
-  notes: z.string().optional(),
+  notes: z.string().max(2000).optional(),
 });
 
 export const updateApplicationSchema = z.object({
   status: z
     .enum(['saved', 'applied', 'interview_scheduled', 'technical_round', 'hr_round', 'rejected', 'selected', 'offer_received'])
     .optional(),
-  notes: z.string().optional(),
+  notes: z.string().max(2000).optional(),
 });
 
 export const coverLetterSchema = z.object({
-  jobId: z.string().min(1),
+  jobId: z.string().regex(/^[0-9a-fA-F]{24}$/, 'Invalid jobId'),
 });
 
 export async function createApplication(req: Request, res: Response, next: NextFunction): Promise<void> {

@@ -18,23 +18,23 @@ import { AppError } from '../middleware/errorHandler.js';
 import { logActivity } from '../services/recommendation.service.js';
 
 export const jobSearchSchema = z.object({
-  search: z.string().optional(),
-  location: z.string().optional(),
-  experience: z.string().optional(),
-  jobType: z.string().optional(),
-  workMode: z.string().optional(),
+  search: z.string().trim().max(120).optional(),
+  location: z.string().trim().max(100).optional(),
+  experience: z.string().trim().max(60).optional(),
+  jobType: z.string().trim().max(40).optional(),
+  workMode: z.enum(['remote', 'hybrid', 'onsite']).optional(),
   remote: z.coerce.boolean().optional(),
-  salaryMin: z.coerce.number().optional(),
-  page: z.coerce.number().optional(),
-  limit: z.coerce.number().optional(),
+  salaryMin: z.coerce.number().min(0).max(100_000_000).optional(),
+  page: z.coerce.number().int().min(1).max(1000).optional(),
+  limit: z.coerce.number().int().min(1).max(50).optional(),
   live: z.coerce.boolean().optional(),
   forceFetch: z.coerce.boolean().optional(),
 });
 
 export const jobSyncSchema = z.object({
-  search: z.string().optional(),
-  location: z.string().optional(),
-  jobType: z.string().optional(),
+  search: z.string().trim().max(120).optional(),
+  location: z.string().trim().max(100).optional(),
+  jobType: z.string().trim().max(40).optional(),
   forceFetch: z.coerce.boolean().optional(),
 });
 

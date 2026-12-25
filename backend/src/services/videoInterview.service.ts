@@ -8,6 +8,7 @@ import { updatePlacementReadiness, logActivity, createNotification } from './rec
 import { Interview } from '../models/Interview.js';
 import { AppError } from '../middleware/errorHandler.js';
 import { INTERVIEW_DOMAIN_IDS } from '../constants/interviewDomains.js';
+import { assertAllowedExtension, assertFileSignature, sanitizeFileName } from '../utils/fileValidation.js';
 
 export async function processVideoInterview(
   userId: string,
@@ -15,6 +16,9 @@ export async function processVideoInterview(
   title: string,
   domain: string
 ) {
+  assertAllowedExtension(file.originalname, ['mp4', 'webm', 'mov', 'mpeg', 'mpg']);
+  assertFileSignature(file.buffer, file.mimetype);
+
   const { url, publicId, duration } = await uploadVideoToCloudinary(file.buffer, 'video-interviews');
 
   const record = await VideoInterview.create({
@@ -23,7 +27,7 @@ export async function processVideoInterview(
     domain: domain || 'general',
     videoUrl: url,
     publicId,
-    fileName: file.originalname,
+    fileName: sanitizeFileName(file.originalname),
     fileSize: file.size,
     status: 'processing',
   });

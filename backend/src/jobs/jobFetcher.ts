@@ -185,14 +185,6 @@ async function fetchRemotiveJobs(options: NetworkFetchOptions): Promise<number> 
   }
 }
 
-async function fetchArbeitnowJobs(_options: NetworkFetchOptions): Promise<number> {
-  return 0;
-}
-
-async function fetchRemoteOkJobs(_options: NetworkFetchOptions): Promise<number> {
-  return 0;
-}
-
 async function fetchJSearchJobs(options: NetworkFetchOptions): Promise<number> {
   if (!env.JSEARCH_API_KEY || isJSearchRateLimited()) return 0;
 
@@ -362,13 +354,13 @@ export async function fetchJobsFromNetwork(
 
   const includeRemoteBoards = options.includeRemoteBoards !== false;
 
-  const [remotive, arbeitnow, jsearch, remoteok, adzuna] = await Promise.all([
+  const [remotive, jsearch, adzuna] = await Promise.all([
     includeRemoteBoards ? fetchRemotiveJobs(resolvedOptions) : Promise.resolve(0),
-    fetchArbeitnowJobs(resolvedOptions),
     fetchJSearchJobs(resolvedOptions),
-    fetchRemoteOkJobs(resolvedOptions),
     fetchAdzunaIndiaJobs(resolvedOptions),
   ]);
+  const arbeitnow = 0;
+  const remoteok = 0;
 
   lastFetchKey = fetchKey;
   lastFetchTime = Date.now();

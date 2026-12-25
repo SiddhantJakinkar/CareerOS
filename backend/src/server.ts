@@ -17,6 +17,7 @@ import { logger } from './utils/logger.js';
 initSentry();
 
 const app = express();
+app.set('trust proxy', 1);
 
 const allowedOrigins = getAllowedOrigins();
 
@@ -41,8 +42,8 @@ app.use(
 app.use(
   cors({
     origin(origin, callback) {
-      if (!origin || allowedOrigins.includes(origin)) {
-        callback(null, origin ?? allowedOrigins[0]);
+      if (origin && allowedOrigins.includes(origin)) {
+        callback(null, origin);
         return;
       }
       callback(null, false);
@@ -55,7 +56,6 @@ app.use(express.urlencoded({ extended: true, limit: '10mb' }));
 app.use(cookieParser());
 app.use(generalLimiter);
 
-app.use('/api/v1', routes);
 app.use('/api', routes);
 
 app.use(notFoundHandler);

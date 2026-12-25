@@ -55,6 +55,11 @@ function loadEnv(): Env {
     process.exit(1);
   }
 
+  if (parsed.data.NODE_ENV === 'production' && !process.env.FRONTEND_URL?.trim()) {
+    console.error('Environment validation failed:\n  FRONTEND_URL must be explicitly set in production');
+    process.exit(1);
+  }
+
   return parsed.data;
 }
 

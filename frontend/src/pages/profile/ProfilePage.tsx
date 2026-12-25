@@ -6,6 +6,7 @@ import {
 } from 'lucide-react';
 import { profileApi, resumeApi } from '@/services/endpoints';
 import { getErrorMessage } from '@/services/api';
+import { openExternalUrl, safeExternalUrl } from '@/lib/utils';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -341,15 +342,22 @@ export default function ProfilePage() {
                   <Button
                     variant="secondary"
                     size="sm"
-                    onClick={() => window.open(resumeData.fileUrl, '_blank', 'noopener,noreferrer')}
+                    onClick={() => openExternalUrl(resumeData.fileUrl)}
                   >
                     <Eye className="mr-2 h-4 w-4" /> View Resume
                   </Button>
-                  <a href={resumeData.fileUrl} target="_blank" rel="noopener noreferrer" download={resumeData.fileName}>
-                    <Button variant="secondary" size="sm">
-                      <ExternalLink className="mr-2 h-4 w-4" /> Open
-                    </Button>
-                  </a>
+                  {safeExternalUrl(resumeData.fileUrl) && (
+                    <a
+                      href={safeExternalUrl(resumeData.fileUrl)!}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      download={resumeData.fileName}
+                    >
+                      <Button variant="secondary" size="sm">
+                        <ExternalLink className="mr-2 h-4 w-4" /> Open
+                      </Button>
+                    </a>
+                  )}
                 </div>
               </div>
             ) : (

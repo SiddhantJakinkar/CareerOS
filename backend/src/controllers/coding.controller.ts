@@ -18,20 +18,18 @@ import {
 import { ASSESSMENT_SEED_TESTS } from '../data/assessmentSeedTests.js';
 import { invalidateAssessmentCatalog, cacheDel, CacheKey } from '../utils/cache.js';
 
-export const startTestSchema = z.object({
-  testId: z.string().min(1),
-});
-
 export const submitTestSchema = z.object({
-  testId: z.string().min(1),
-  answers: z.array(
-    z.object({
-      questionId: z.string(),
-      answer: z.string(),
-      timeSpent: z.number().default(0),
-    })
-  ),
-  timeTaken: z.number().default(0),
+  testId: z.string().regex(/^[0-9a-fA-F]{24}$/, 'Invalid testId'),
+  answers: z
+    .array(
+      z.object({
+        questionId: z.string().min(1).max(64),
+        answer: z.string().max(2000),
+        timeSpent: z.number().min(0).max(36000).default(0),
+      })
+    )
+    .max(100),
+  timeTaken: z.number().min(0).max(36000).default(0),
 });
 
 const SEED_TESTS = ASSESSMENT_SEED_TESTS;
@@ -50,11 +48,6 @@ export async function seedAssessmentTestsIfNeeded(): Promise<void> {
   }
   await invalidateAssessmentCatalog();
   assessmentTestsSeeded = true;
-}
-
-/** @deprecated Use seedAssessmentTestsIfNeeded — kept for compatibility */
-export async function seedTests(): Promise<void> {
-  await seedAssessmentTestsIfNeeded();
 }
 
 export async function getTests(req: Request, res: Response, next: NextFunction): Promise<void> {

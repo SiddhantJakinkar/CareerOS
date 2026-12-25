@@ -2,7 +2,7 @@ import 'dotenv/config';
 
 const BASE = process.env.API_BASE || 'http://localhost:5000/api';
 const TEST_EMAIL = process.env.FEATURE_CHECK_EMAIL || `livecheck_${Date.now()}@test.com`;
-const TEST_PASSWORD = process.env.FEATURE_CHECK_PASSWORD || 'LiveCheck@Pass123';
+const TEST_PASSWORD = process.env.FEATURE_CHECK_PASSWORD;
 
 const results = [];
 
@@ -57,6 +57,11 @@ async function getToken() {
 
 async function main() {
   console.log('\n=== Live Interview System Check ===\n');
+
+  if (!TEST_PASSWORD) {
+    console.error('Set FEATURE_CHECK_PASSWORD in backend/.env (or env) before running live-interview-check.');
+    process.exit(1);
+  }
 
   const health = await reqJson('GET', '/health');
   record('Backend health', health.status === 200 ? 'OK' : 'FAIL', `HTTP ${health.status}`);

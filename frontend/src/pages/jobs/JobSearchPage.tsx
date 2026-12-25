@@ -16,11 +16,12 @@ import { Input } from '@/components/ui/input';
 import { PageSkeleton } from '@/components/ui/skeleton';
 import { EmptyState } from '@/components/ui/empty-state';
 import type { Job } from '@/types';
+import { openExternalUrl } from '@/lib/utils';
 
 function JobCard({ job, onClick }: { job: Job; onClick: () => void }) {
   const handleApply = (e: React.MouseEvent) => {
     e.stopPropagation();
-    if (job.applyUrl) window.open(job.applyUrl, '_blank', 'noopener,noreferrer');
+    openExternalUrl(job.applyUrl);
   };
 
   const boardLabel = job.publisher || 'India';

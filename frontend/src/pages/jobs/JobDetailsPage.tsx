@@ -3,6 +3,7 @@ import { useParams, useNavigate } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { motion } from 'framer-motion';
 import { toast } from 'sonner';
+import { openExternalUrl } from '@/lib/utils';
 import { MapPin, ExternalLink, FileText, Mail, Bookmark, Send, Video } from 'lucide-react';
 import { jobApi, applicationApi, resumeApi } from '@/services/endpoints';
 import { getErrorMessage } from '@/services/api';
@@ -78,7 +79,7 @@ export default function JobDetailsPage() {
       await applyMutation.mutateAsync();
       const applyUrl = data?.job?.applyUrl;
       if (applyUrl) {
-        window.open(applyUrl, '_blank');
+        openExternalUrl(applyUrl);
       }
     } catch {
       // error handled by mutation
@@ -253,7 +254,7 @@ export default function JobDetailsPage() {
           </Card>
 
           {job.applyUrl && (
-            <Button className="w-full" variant="secondary" onClick={() => window.open(job.applyUrl, '_blank')}>
+            <Button className="w-full" variant="secondary" onClick={() => openExternalUrl(job.applyUrl)}>
               <ExternalLink className="mr-2 h-4 w-4" /> Apply on Company Site
             </Button>
           )}

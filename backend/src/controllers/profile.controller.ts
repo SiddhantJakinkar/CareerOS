@@ -9,29 +9,29 @@ import { cacheGetOrSet, CacheKey, CacheTTL, invalidateUserCaches } from '../util
 
 export const profileUpdateSchema = z.object({
   academicStream: z.enum(ACADEMIC_STREAM_IDS).optional(),
-  phone: z.string().optional(),
-  location: z.string().optional(),
+  phone: z.string().trim().max(30).optional(),
+  location: z.string().trim().max(120).optional(),
   education: z
     .object({
-      collegeName: z.string().optional(),
-      degree: z.string().optional(),
-      branch: z.string().optional(),
-      currentYear: z.number().optional(),
-      graduationYear: z.number().optional(),
-      cgpa: z.number().optional(),
+      collegeName: z.string().trim().max(200).optional(),
+      degree: z.string().trim().max(120).optional(),
+      branch: z.string().trim().max(120).optional(),
+      currentYear: z.number().int().min(1).max(10).nullable().optional(),
+      graduationYear: z.number().int().min(1980).max(2050).nullable().optional(),
+      cgpa: z.number().min(0).max(100).nullable().optional(),
     })
     .optional(),
   careerPreferences: z
     .object({
-      targetRole: z.string().optional(),
-      preferredLocations: z.array(z.string()).optional(),
+      targetRole: z.string().trim().max(120).optional(),
+      preferredLocations: z.array(z.string().trim().max(100)).max(20).optional(),
       jobType: z.enum(['internship', 'full-time', 'part-time', 'contract']).optional(),
       workMode: z.enum(['remote', 'hybrid', 'onsite']).optional(),
       expectedSalary: z
         .object({
-          min: z.number().optional(),
-          max: z.number().optional(),
-          currency: z.string().default('INR'),
+          min: z.number().min(0).max(100_000_000).optional(),
+          max: z.number().min(0).max(100_000_000).optional(),
+          currency: z.string().trim().max(10).default('INR'),
         })
         .optional()
         .nullable(),
@@ -39,20 +39,20 @@ export const profileUpdateSchema = z.object({
     .optional(),
   skills: z
     .object({
-      languages: z.array(z.string()).optional(),
-      frameworks: z.array(z.string()).optional(),
-      databases: z.array(z.string()).optional(),
-      tools: z.array(z.string()).optional(),
-      certifications: z.array(z.string()).optional(),
+      languages: z.array(z.string().trim().max(80)).max(100).optional(),
+      frameworks: z.array(z.string().trim().max(80)).max(100).optional(),
+      databases: z.array(z.string().trim().max(80)).max(100).optional(),
+      tools: z.array(z.string().trim().max(80)).max(100).optional(),
+      certifications: z.array(z.string().trim().max(80)).max(100).optional(),
     })
     .optional(),
-  linkedinUrl: z.string().url().optional().or(z.literal('')),
-  githubUrl: z.string().url().optional().or(z.literal('')),
-  portfolioUrl: z.string().url().optional().or(z.literal('')),
+  linkedinUrl: z.string().trim().max(500).url().optional().or(z.literal('')),
+  githubUrl: z.string().trim().max(500).url().optional().or(z.literal('')),
+  portfolioUrl: z.string().trim().max(500).url().optional().or(z.literal('')),
 });
 
 export const onboardingSchema = profileUpdateSchema.extend({
-  name: z.string().min(2).optional(),
+  name: z.string().trim().min(2).max(100).optional(),
 });
 
 export async function getProfile(req: Request, res: Response, next: NextFunction): Promise<void> {

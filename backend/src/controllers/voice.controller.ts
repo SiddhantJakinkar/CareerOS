@@ -7,14 +7,18 @@ import { InterviewAnswer } from '../models/InterviewAnswer.js';
 import { AppError } from '../middleware/errorHandler.js';
 import { updatePlacementReadiness, createNotification } from '../services/recommendation.service.js';
 import { Report } from '../models/Report.js';
+import { assertAllowedExtension, assertFileSignature } from '../utils/fileValidation.js';
 
 export const voiceEvaluateSchema = z.object({
-  interviewId: z.string().min(1),
+  interviewId: z.string().regex(/^[0-9a-fA-F]{24}$/, 'Invalid interviewId'),
+  transcript: z.string().max(15000).optional(),
 });
 
 export async function transcribeVoice(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {
     if (!req.file) throw new AppError('No audio file uploaded', 400);
+    assertAllowedExtension(req.file.originalname, ['mp3', 'wav', 'webm', 'ogg', 'm4a', 'mp4']);
+    assertFileSignature(req.file.buffer, req.file.mimetype);
 
     const transcript = await transcribeAudio(req.file.buffer, req.file.mimetype);
     res.json({ success: true, data: { transcript } });
@@ -38,6 +42,8 @@ export async function evaluateVoice(req: Request, res: Response, next: NextFunct
     let transcript = typeof textAnswer === 'string' ? textAnswer.trim() : '';
     if (!transcript) {
       if (!req.file) throw new AppError('No audio file uploaded', 400);
+      assertAllowedExtension(req.file.originalname, ['mp3', 'wav', 'webm', 'ogg', 'm4a', 'mp4']);
+      assertFileSignature(req.file.buffer, req.file.mimetype);
       transcript = await transcribeAudio(req.file.buffer, req.file.mimetype);
     }
 

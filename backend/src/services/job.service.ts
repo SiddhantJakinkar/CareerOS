@@ -1,7 +1,7 @@
 import { Job, IJob } from '../models/Job.js';
 import { Profile, type IProfile } from '../models/Profile.js';
 import { calculateJobMatch, MatchScoreBreakdown } from './recommendation.service.js';
-import { sanitizeMongoQuery } from '../utils/sanitize.js';
+import { escapeRegex, sanitizeMongoQuery } from '../utils/sanitize.js';
 import {
   fetchJobsFromNetwork,
   getJobSyncStatus,
@@ -69,7 +69,7 @@ async function runJobQuery(
   // CareerOS is India-only — always restrict to Indian locations
   applyIndiaOnlyLocation(query, filters.location || 'India');
   if (filters.experience) {
-    query.experience = { $regex: sanitizeMongoQuery(filters.experience), $options: 'i' };
+    query.experience = { $regex: escapeRegex(sanitizeMongoQuery(filters.experience)), $options: 'i' };
   }
   if (filters.jobType) {
     const jobTypePatterns: Record<string, RegExp> = {
@@ -91,7 +91,7 @@ async function runJobQuery(
   ]);
 
   if (filters.search && total === 0) {
-    const sanitized = sanitizeMongoQuery(filters.search);
+    const sanitized = escapeRegex(sanitizeMongoQuery(filters.search));
     const regexQuery: Record<string, unknown> = {
       ...query,
       $or: [
@@ -149,7 +149,7 @@ export async function searchJobs(filters: JobSearchFilters): Promise<JobSearchRe
 
   const resolvedLocation = resolveSearchLocation(filters, profile);
 
-  if (filters.live === true) {
+  if (filters.live === true && filters.userId) {
     const networkOptions: NetworkFetchOptions = {
       search: filters.search,
       location: resolvedLocation,

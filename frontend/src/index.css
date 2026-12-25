@@ -1,246 +1,78 @@
-/* ─────────────────────────────────────────────────────────────
-   CareerOS Design System v2
-   Tokens → Tailwind v4 @theme mapping
-   Light mode default · Dark mode via .dark class
-   ───────────────────────────────────────────────────────────── */
 @import "tailwindcss";
 
-/* Google Fonts: Inter (UI) + Plus Jakarta Sans (display) */
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap');
-
-/* ─── Light mode (default) ─── */
-:root {
-  /* Surfaces */
-  --cos-bg:          #FAFAF9;
-  --cos-surface:     #FFFFFF;
-  --cos-surface-2:   #F5F4F2;
-  --cos-surface-hover: #F0EFED;
-
-  /* Borders */
-  --cos-border:      #E7E5E4;
-  --cos-border-2:    #D6D3D1;
-
-  /* Text */
-  --cos-text:        #1C1917;
-  --cos-text-2:      #57534E;
-  --cos-muted:       #78716C;
-
-  /* Primary (indigo) */
-  --cos-primary:         #4F6EF7;
-  --cos-primary-hover:   #3D5CE8;
-  --cos-primary-fg:      #FFFFFF;
-  --cos-primary-subtle:  #EEF1FE;
-
-  /* Semantic */
-  --cos-success:     #16A34A;
-  --cos-success-bg:  #F0FDF4;
-  --cos-warning:     #D97706;
-  --cos-warning-bg:  #FFFBEB;
-  --cos-danger:      #DC2626;
-  --cos-danger-bg:   #FEF2F2;
-  --cos-info:        #0891B2;
-  --cos-info-bg:     #F0F9FF;
-
-  /* Shadows */
-  --cos-shadow-1: 0 1px 3px rgba(0,0,0,.08), 0 1px 2px rgba(0,0,0,.05);
-  --cos-shadow-2: 0 4px 16px rgba(0,0,0,.12), 0 2px 6px rgba(0,0,0,.07);
-
-  /* Radius */
-  --cos-radius:      10px;
-  --cos-radius-ctrl: 8px;
-  --cos-radius-sm:   6px;
-  --cos-radius-xl:   16px;
-
-  /* Motion */
-  --cos-dur-short:  150ms;
-  --cos-dur-base:   200ms;
-  --cos-dur-long:   300ms;
-  --cos-ease:       cubic-bezier(0.16, 1, 0.3, 1);
-}
-
-/* ─── Dark mode (OS preference) ─── */
-@media (prefers-color-scheme: dark) {
-  :root:not(.light) {
-    --cos-bg:          #0B0B0C;
-    --cos-surface:     #141416;
-    --cos-surface-2:   #1C1C20;
-    --cos-surface-hover: #222228;
-    --cos-border:      #26262A;
-    --cos-border-2:    #363639;
-    --cos-text:        #F4F4F5;
-    --cos-text-2:      #A1A1AA;
-    --cos-muted:       #71717A;
-    --cos-primary:        #6B84FA;
-    --cos-primary-hover:  #8499FB;
-    --cos-primary-fg:     #FFFFFF;
-    --cos-primary-subtle: #1A1D3B;
-    --cos-success:     #22C55E;
-    --cos-success-bg:  #0F2E1A;
-    --cos-warning:     #F59E0B;
-    --cos-warning-bg:  #2C1E06;
-    --cos-danger:      #EF4444;
-    --cos-danger-bg:   #2C0B0B;
-    --cos-info:        #22D3EE;
-    --cos-info-bg:     #0B1F28;
-    --cos-shadow-1: 0 1px 3px rgba(0,0,0,.25), 0 1px 2px rgba(0,0,0,.18);
-    --cos-shadow-2: 0 4px 16px rgba(0,0,0,.40), 0 2px 6px rgba(0,0,0,.25);
-  }
-}
-
-/* ─── Dark mode (.dark class — manual toggle) ─── */
-.dark {
-  --cos-bg:          #0B0B0C;
-  --cos-surface:     #141416;
-  --cos-surface-2:   #1C1C20;
-  --cos-surface-hover: #222228;
-  --cos-border:      #26262A;
-  --cos-border-2:    #363639;
-  --cos-text:        #F4F4F5;
-  --cos-text-2:      #A1A1AA;
-  --cos-muted:       #71717A;
-  --cos-primary:        #6B84FA;
-  --cos-primary-hover:  #8499FB;
-  --cos-primary-fg:     #FFFFFF;
-  --cos-primary-subtle: #1A1D3B;
-  --cos-success:     #22C55E;
-  --cos-success-bg:  #0F2E1A;
-  --cos-warning:     #F59E0B;
-  --cos-warning-bg:  #2C1E06;
-  --cos-danger:      #EF4444;
-  --cos-danger-bg:   #2C0B0B;
-  --cos-info:        #22D3EE;
-  --cos-info-bg:     #0B1F28;
-  --cos-shadow-1: 0 1px 3px rgba(0,0,0,.25), 0 1px 2px rgba(0,0,0,.18);
-  --cos-shadow-2: 0 4px 16px rgba(0,0,0,.40), 0 2px 6px rgba(0,0,0,.25);
-}
-
-/* ─── Tailwind v4 theme mapping ─── */
 @theme {
-  /* Fonts */
-  --font-sans:    'Inter', system-ui, sans-serif;
-  --font-display: 'Plus Jakarta Sans', system-ui, sans-serif;
-
-  /* Colors mapped from CSS vars */
-  --color-cos-bg:           var(--cos-bg);
-  --color-cos-surface:      var(--cos-surface);
-  --color-cos-surface-2:    var(--cos-surface-2);
-  --color-cos-surface-hover: var(--cos-surface-hover);
-  --color-cos-border:       var(--cos-border);
-  --color-cos-border-2:     var(--cos-border-2);
-  --color-cos-text:         var(--cos-text);
-  --color-cos-text-2:       var(--cos-text-2);
-  --color-cos-muted:        var(--cos-muted);
-  --color-cos-primary:      var(--cos-primary);
-  --color-cos-primary-hover: var(--cos-primary-hover);
-  --color-cos-primary-fg:   var(--cos-primary-fg);
-  --color-cos-primary-subtle: var(--cos-primary-subtle);
-  --color-cos-success:      var(--cos-success);
-  --color-cos-success-bg:   var(--cos-success-bg);
-  --color-cos-warning:      var(--cos-warning);
-  --color-cos-warning-bg:   var(--cos-warning-bg);
-  --color-cos-danger:       var(--cos-danger);
-  --color-cos-danger-bg:    var(--cos-danger-bg);
-  --color-cos-info:         var(--cos-info);
-  --color-cos-info-bg:      var(--cos-info-bg);
-
-  /* Legacy aliases — keeps old utility classes working during migration */
-  --color-background:           var(--cos-bg);
-  --color-background-secondary: var(--cos-surface-2);
-  --color-surface:              var(--cos-surface);
-  --color-surface-hover:        var(--cos-surface-hover);
-  --color-border:               var(--cos-border);
-  --color-primary:              var(--cos-primary);
-  --color-primary-hover:        var(--cos-primary-hover);
-  --color-primary-active:       var(--cos-primary-hover);
-  --color-secondary:            var(--cos-primary-subtle);
-  --color-success:              var(--cos-success);
-  --color-warning:              var(--cos-warning);
-  --color-error:                var(--cos-danger);
-  --color-text-primary:         var(--cos-text);
-  --color-text-secondary:       var(--cos-text-2);
-  --color-text-muted:           var(--cos-muted);
-
-  /* Radius */
-  --radius-card:   var(--cos-radius);
-  --radius-button: var(--cos-radius-ctrl);
-  --radius-input:  var(--cos-radius-ctrl);
+  --color-background: #0a0a0b;
+  --color-background-secondary: #111214;
+  --color-surface: #16181d;
+  --color-surface-hover: #1c1f26;
+  --color-primary: #4f7cff;
+  --color-primary-hover: #6b8dff;
+  --color-primary-active: #3f68f2;
+  --color-secondary: #8b5cf6;
+  --color-success: #22c55e;
+  --color-warning: #f59e0b;
+  --color-error: #ef4444;
+  --color-text-primary: #ffffff;
+  --color-text-secondary: #b4b8c5;
+  --color-text-muted: #7d8394;
+  --color-border: #252833;
+  --font-sans: 'Inter', system-ui, sans-serif;
+  --radius-card: 20px;
+  --radius-button: 14px;
+  --radius-input: 14px;
 }
 
-/* ─── Base resets ─── */
-*, *::before, *::after {
+@font-face {
+  font-family: 'Inter';
+  font-style: normal;
+  font-weight: 400 700;
+  font-display: swap;
+  src: url('https://fonts.gstatic.com/s/inter/v18/UcCO3FwrK3iLTeHuS_nVMrMxCp50SjIw2boKoduKmMEVuLyfAZ9hiJ-Ek-_EeA.woff2') format('woff2');
+}
+
+* {
   box-sizing: border-box;
 }
 
 html {
   scroll-behavior: smooth;
-  -webkit-text-size-adjust: 100%;
 }
 
 body {
   margin: 0;
   font-family: var(--font-sans);
-  font-size: 1rem;
-  line-height: 1.5;
-  background-color: var(--cos-bg);
-  color: var(--cos-text);
+  background-color: var(--color-background);
+  color: var(--color-text-primary);
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
 }
 
-/* ─── Focus ring (WCAG AA) ─── */
-:focus-visible {
-  outline: 2px solid var(--cos-primary);
-  outline-offset: 2px;
-  border-radius: var(--cos-radius-sm);
-}
-
-/* ─── Surface card utility (replaces glass-card) ─── */
-.card {
-  background: var(--cos-surface);
-  border: 1px solid var(--cos-border);
-  border-radius: var(--cos-radius);
-  box-shadow: var(--cos-shadow-1);
-}
-
-/* Legacy .glass-card — kept for backwards compat, now lighter */
 .glass-card {
-  background: var(--cos-surface);
-  border: 1px solid var(--cos-border);
-  border-radius: var(--cos-radius);
-  box-shadow: var(--cos-shadow-1);
-  transition: box-shadow var(--cos-dur-base) var(--cos-ease);
+  background: rgba(22, 24, 29, 0.7);
+  backdrop-filter: blur(20px);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-card);
+  box-shadow: 0 10px 40px rgba(0, 0, 0, 0.25);
 }
 
 .glass-card:hover {
-  box-shadow: var(--cos-shadow-2);
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.35);
 }
 
-/* ─── Typography helpers ─── */
-.font-display {
-  font-family: var(--font-display);
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
 }
 
-.heading-tight {
-  letter-spacing: -0.03em;
-  font-family: var(--font-display);
-  font-weight: 700;
+::-webkit-scrollbar-track {
+  background: var(--color-background);
 }
 
-/* ─── Scrollbar ─── */
-::-webkit-scrollbar { width: 5px; height: 5px; }
-::-webkit-scrollbar-track { background: transparent; }
 ::-webkit-scrollbar-thumb {
-  background: var(--cos-border-2);
-  border-radius: 99px;
+  background: var(--color-border);
+  border-radius: 3px;
 }
-::-webkit-scrollbar-thumb:hover { background: var(--cos-muted); }
 
-/* ─── Reduced motion ─── */
-@media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after {
-    animation-duration: 0.01ms !important;
-    animation-iteration-count: 1 !important;
-    transition-duration: 0.01ms !important;
-    scroll-behavior: auto !important;
-  }
+::-webkit-scrollbar-thumb:hover {
+  background: var(--color-text-muted);
 }

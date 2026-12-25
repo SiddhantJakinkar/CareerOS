@@ -28,9 +28,9 @@ export async function sendEmail(opts: {
   const mailer = getTransporter();
   if (!mailer) {
     logger.info('[EMAIL-DEV] SMTP not configured — email not sent', {
-      to: opts.to,
+      to: env.NODE_ENV === 'production' ? '[redacted]' : opts.to,
       subject: opts.subject,
-      preview: opts.text?.slice(0, 200),
+      ...(env.NODE_ENV !== 'production' ? { preview: opts.text?.slice(0, 200) } : {}),
     });
     return false;
   }
@@ -46,11 +46,13 @@ export async function sendEmail(opts: {
 }
 
 export async function sendVerificationEmail(email: string, token: string): Promise<void> {
-  const verifyUrl = `${env.FRONTEND_URL}/verify-email?token=${token}`;
+  const baseUrl = env.FRONTEND_URL.split(',')[0].trim();
+  const verifyUrl = `${baseUrl}/verify-email?token=${encodeURIComponent(token)}`;
+  const safeHref = encodeURI(verifyUrl);
   await sendEmail({
     to: email,
     subject: 'Verify your CareerOS email',
     text: `Verify your email: ${verifyUrl}`,
-    html: `<p>Welcome to CareerOS!</p><p><a href="${verifyUrl}">Verify your email</a></p><p>Link expires in 24 hours.</p>`,
+    html: `<p>Welcome to CareerOS!</p><p><a href="${safeHref}">Verify your email</a></p><p>Link expires in 24 hours.</p>`,
   });
 }

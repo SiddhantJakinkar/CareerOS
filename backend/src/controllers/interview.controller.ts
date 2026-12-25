@@ -25,6 +25,7 @@ import { uploadVideoToCloudinary } from '../config/cloudinary.js';
 import { transcribeAudio } from '../ai/whisper.service.js';
 import { finalizeInterview } from './interview.controller.helpers.js';
 import { cacheGetOrSet, CacheKey, CacheTTL } from '../utils/cache.js';
+import { assertAllowedExtension, assertFileSignature } from '../utils/fileValidation.js';
 
 export const startInterviewSchema = z.object({
   domain: z.enum(INTERVIEW_DOMAIN_IDS),
@@ -32,13 +33,13 @@ export const startInterviewSchema = z.object({
 });
 
 export const answerSchema = z.object({
-  interviewId: z.string().min(1),
-  answer: z.string().min(1),
+  interviewId: z.string().regex(/^[0-9a-fA-F]{24}$/, 'Invalid interviewId'),
+  answer: z.string().trim().min(1).max(15000),
 });
 
 export const videoAnswerSchema = z.object({
-  interviewId: z.string().min(1),
-  durationSeconds: z.coerce.number().optional(),
+  interviewId: z.string().regex(/^[0-9a-fA-F]{24}$/, 'Invalid interviewId'),
+  durationSeconds: z.coerce.number().min(0).max(3600).optional(),
 });
 
 const DOMAIN_LABELS_MAP = DOMAIN_LABELS;
@@ -210,6 +211,8 @@ export async function submitVideoAnswer(req: Request, res: Response, next: NextF
     };
 
     if (!req.file) throw new AppError('No video recording uploaded', 400);
+    assertAllowedExtension(req.file.originalname, ['mp4', 'webm', 'mov', 'mpeg', 'mpg']);
+    assertFileSignature(req.file.buffer, req.file.mimetype);
 
     const interview = await Interview.findOne({
       _id: interviewId,

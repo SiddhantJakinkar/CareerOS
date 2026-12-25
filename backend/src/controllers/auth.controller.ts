@@ -32,14 +32,17 @@ const MAX_FAILED_ATTEMPTS = 5;
 const PRIVILEGED_ROLES = new Set(['admin', 'counselor']);
 
 export const registerSchema = z.object({
-  name: z.string().min(2).max(100),
-  email: z.string().email(),
-  password: z.string().regex(PASSWORD_REGEX, 'Password must be 8+ chars with upper, lower, number, special'),
+  name: z.string().trim().min(2).max(100),
+  email: z.string().trim().email().max(254),
+  password: z
+    .string()
+    .max(128, 'Password must be at most 128 characters')
+    .regex(PASSWORD_REGEX, 'Password must be 8+ chars with upper, lower, number, special'),
 });
 
 export const loginSchema = z.object({
-  email: z.string().email(),
-  password: z.string().min(1),
+  email: z.string().trim().email().max(254),
+  password: z.string().min(1).max(128),
 });
 
 export const googleAuthSchema = z.object({
@@ -376,9 +379,17 @@ export async function verifyTwoFactor(req: Request, res: Response, next: NextFun
     if (!user?.totpSecret || !user.totpEnabled) {
       throw new AppError('Two-factor authentication not configured', 400);
     }
+    if (user.isLocked) {
+      throw new AppError('Account locked. Try again in 15 minutes.', 429);
+    }
 
     const result = verifySync({ token: code, secret: user.totpSecret });
     if (!result.valid) {
+      user.failedLoginAttempts += 1;
+      if (user.failedLoginAttempts >= MAX_FAILED_ATTEMPTS) {
+        user.lockUntil = new Date(Date.now() + LOCK_DURATION_MS);
+      }
+      await user.save();
       await auditFromRequest(req, {
         action: 'auth.2fa_failed',
         resource: 'user',
@@ -388,6 +399,9 @@ export async function verifyTwoFactor(req: Request, res: Response, next: NextFun
       throw new AppError('Invalid authenticator code', 401);
     }
 
+    user.failedLoginAttempts = 0;
+    user.lockUntil = undefined;
+    await user.save();
     await issueSession(req, res, user, true);
   } catch (error) {
     next(error);
