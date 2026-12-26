@@ -1,9 +1,10 @@
 import { useState } from 'react';
-import { useParams, useNavigate } from 'react-router-dom';
+import { Link, useParams } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { motion } from 'framer-motion';
 import { toast } from 'sonner';
-import { MapPin, ExternalLink, FileText, Mail, Bookmark, Send, Video } from 'lucide-react';
+import { ApplyAction } from '@/components/jobs/ApplyAction';
+import { MapPin, FileText, Mail, Bookmark, MessagesSquare, ArrowRight } from 'lucide-react';
 import { jobApi, applicationApi, resumeApi } from '@/services/endpoints';
 import { getErrorMessage } from '@/services/api';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -13,7 +14,7 @@ import { PageSkeleton } from '@/components/ui/skeleton';
 import { ErrorState } from '@/components/ui/empty-state';
 import { JobInsightsPanel } from '@/components/jobs/JobInsightsPanel';
 import { GeneratedArtifactModal } from '@/components/jobs/GeneratedArtifactModal';
-import { CircularProgress } from '@/components/ui/motion';
+import { JobFit } from '@/components/jobs/JobFit';
 
 interface ArtifactState {
   title: string;
@@ -25,7 +26,6 @@ interface ArtifactState {
 
 export default function JobDetailsPage() {
   const { id } = useParams<{ id: string }>();
-  const navigate = useNavigate();
   const queryClient = useQueryClient();
   const [generatingResume, setGeneratingResume] = useState(false);
   const [generatingCover, setGeneratingCover] = useState(false);
@@ -37,53 +37,27 @@ export default function JobDetailsPage() {
     enabled: !!id,
   });
 
-  const { data: matchData } = useQuery({
-    queryKey: ['job-match', id],
-    queryFn: async () => (await jobApi.getMatch(id!)).data.data,
-    enabled: !!id,
-  });
-
-  const { data: savedJobs } = useQuery({
+  const { data: savedJobs, isSuccess: bookmarksReady } = useQuery({
     queryKey: ['saved-jobs'],
     queryFn: async () => (await jobApi.saved()).data.data as Array<{ jobId: string | { _id: string } }>,
   });
 
   const isSaved = savedJobs?.some((s) => {
     const jobRef = s.jobId;
-    const savedId = typeof jobRef === 'object' ? jobRef._id : jobRef;
+    const savedId = typeof jobRef === 'object' ? jobRef?._id : jobRef;
     return savedId === id;
-  });
-
-  const applyMutation = useMutation({
-    mutationFn: () => applicationApi.create({ jobId: id!, status: 'applied' }),
-    onSuccess: () => {
-      toast.success('Application tracked!');
-      queryClient.invalidateQueries({ queryKey: ['applications'] });
-    },
-    onError: (e) => toast.error(getErrorMessage(e)),
   });
 
   const saveMutation = useMutation({
     mutationFn: () => (isSaved ? jobApi.unsave(id!) : jobApi.save(id!)),
-    onSuccess: () => {
+    onSuccess: async () => {
       toast.success(isSaved ? 'Job removed from saved' : 'Job saved!');
-      queryClient.invalidateQueries({ queryKey: ['saved-jobs'] });
+      await queryClient.invalidateQueries({ queryKey: ['saved-jobs'] });
       queryClient.invalidateQueries({ queryKey: ['applications'] });
+      queryClient.invalidateQueries({ queryKey: ['dashboard'] });
     },
     onError: (e) => toast.error(getErrorMessage(e)),
   });
-
-  const handleApply = async () => {
-    try {
-      await applyMutation.mutateAsync();
-      const applyUrl = data?.job?.applyUrl;
-      if (applyUrl) {
-        window.open(applyUrl, '_blank');
-      }
-    } catch {
-      // error handled by mutation
-    }
-  };
 
   const handleGenerateResume = async () => {
     setGeneratingResume(true);
@@ -139,9 +113,7 @@ export default function JobDetailsPage() {
   if (error || !data?.job) return <ErrorState onRetry={() => refetch()} />;
 
   const job = data.job;
-  const matchAnalysis = data.matchAnalysis as { algorithmic?: { totalScore: number; missingSkills: string[]; reason: string } } | null;
-  const match = matchData?.algorithmic ?? matchAnalysis?.algorithmic;
-  const aiMatch = matchData?.ai as { matchPercentage?: number; missingSkills?: string[] } | undefined;
+  const practice = '/ai-interview?jobId=' + job._id;
 
   return (
     <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="space-y-6">
@@ -155,26 +127,21 @@ export default function JobDetailsPage() {
         downloadUrl={artifact?.downloadUrl}
       />
 
-      <div className="flex flex-wrap items-start justify-between gap-4">
-        <div>
-          <h1 className="text-3xl font-bold">{job.title}</h1>
-          <p className="mt-2 text-lg text-text-muted">{job.company}</p>
-          <div className="mt-3 flex flex-wrap gap-2">
-            <Badge><MapPin className="mr-1 h-3 w-3" />{job.location}</Badge>
-            <Badge variant="secondary">{job.workMode}</Badge>
-            <Badge variant="secondary">{job.jobType}</Badge>
-            {job.experience && <Badge>{job.experience}</Badge>}
+      <Card className="space-y-5">
+        <div className="flex flex-wrap items-start justify-between gap-4">
+          <div className="min-w-0">
+            <p className="mb-1 font-semibold text-primary">{job.company}</p>
+            <h1 className="text-3xl font-bold">{job.title}</h1>
+            <div className="mt-3 flex flex-wrap gap-2">
+              <Badge><MapPin className="mr-1 size-3" />{job.location}</Badge>
+              {[job.workMode, job.jobType, job.experience, job.salary].filter(Boolean).map((tag, i) =>
+                <Badge variant="secondary" key={i}>{tag}</Badge>)}
+            </div>
           </div>
+          <ApplyAction key={job._id} job={job} />
         </div>
-        <div className="flex flex-wrap gap-2">
-          <Button
-            variant="secondary"
-            onClick={() => navigate(`/ai-interview?mode=video&jobId=${job._id}`)}
-          >
-            <Video className="mr-2 h-4 w-4" />
-            Practice Interview
-          </Button>
-          <Button variant="secondary" onClick={() => saveMutation.mutate()} loading={saveMutation.isPending}>
+        <div className="flex flex-wrap gap-2 border-t border-border pt-4 [&>button]:flex-auto [&>button]:px-4 sm:[&>button]:flex-none">
+          <Button variant="secondary" disabled={!bookmarksReady} aria-pressed={!!isSaved} onClick={() => saveMutation.mutate()} loading={saveMutation.isPending}>
             <Bookmark className={`mr-2 h-4 w-4 ${isSaved ? 'fill-current' : ''}`} />
             {isSaved ? 'Saved' : 'Save'}
           </Button>
@@ -186,15 +153,22 @@ export default function JobDetailsPage() {
             <Mail className="mr-2 h-4 w-4" />
             Cover Letter
           </Button>
-          <Button onClick={handleApply} loading={applyMutation.isPending}>
-            <Send className="mr-2 h-4 w-4" />
-            Apply
+          <Button asChild variant="secondary" className="flex-auto px-4 sm:flex-none">
+            <Link to={practice}><MessagesSquare size={16} /> Practice interview</Link>
           </Button>
         </div>
-      </div>
+      </Card>
 
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
-        <div className="space-y-6 lg:col-span-2">
+      <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1.8fr)_minmax(320px,1fr)]">
+        <div className="min-w-0 space-y-5 xl:col-start-2 xl:row-start-1">
+          <JobFit key={job._id} {...data} />
+          <Card className="space-y-3 border-secondary/20 bg-secondary/5">
+            <h2 className="text-lg font-bold">Prepare for {job.company}</h2>
+            <p className="text-sm leading-relaxed text-text-secondary">Practice questions based on this listing in text, voice or video.</p>
+            <Button asChild className="w-full rounded-full"><Link to={practice}>Set up an interview <ArrowRight size={16} /></Link></Button>
+          </Card>
+        </div>
+        <div className="min-w-0 space-y-5 xl:col-start-1 xl:row-start-1">
           <Card>
             <CardHeader><CardTitle>Job Description</CardTitle></CardHeader>
             <CardContent>
@@ -202,61 +176,20 @@ export default function JobDetailsPage() {
             </CardContent>
           </Card>
 
-          {job.skills?.length > 0 && (
-            <Card>
-              <CardHeader><CardTitle>Required Skills</CardTitle></CardHeader>
-              <CardContent>
-                <div className="flex flex-wrap gap-2">
-                  {job.skills.map((s) => <Badge key={s}>{s}</Badge>)}
-                </div>
-              </CardContent>
+          {[
+            ['Required skills', job.skills], ['Responsibilities', job.responsibilities],
+            ['Requirements', job.requirements], ['Benefits', job.benefits],
+          ].map(([title, items]) => Array.isArray(items) && items.length > 0 && (
+            <Card key={String(title)}>
+              <CardHeader><CardTitle>{title}</CardTitle></CardHeader>
+              {title === 'Required skills' ? <div className="flex flex-wrap gap-2">
+                {[...new Set(items)].map(s => <Badge key={s}>{s}</Badge>)}
+              </div> : <ul className="list-disc space-y-2 pl-4 text-sm leading-relaxed text-text-secondary">
+                {items.map((s, i) => <li key={i}>{s}</li>)}
+              </ul>}
             </Card>
-          )}
-
-          <JobInsightsPanel job={job} />
-        </div>
-
-        <div className="space-y-6">
-          <Card>
-            <CardHeader><CardTitle>AI Match Analysis</CardTitle></CardHeader>
-            <CardContent className="flex flex-col items-center">
-              <CircularProgress value={match?.totalScore ?? aiMatch?.matchPercentage ?? 0} />
-              {match?.reason && <p className="mt-4 text-center text-sm text-text-muted">{match.reason}</p>}
-              {(match?.missingSkills?.length ?? aiMatch?.missingSkills?.length) ? (
-                <div className="mt-4 w-full">
-                  <p className="mb-2 text-sm font-medium">Missing Skills</p>
-                  <div className="flex flex-wrap gap-2">
-                    {(match?.missingSkills ?? aiMatch?.missingSkills ?? []).map((s: string) => (
-                      <Badge key={s} variant="warning">{s}</Badge>
-                    ))}
-                  </div>
-                </div>
-              ) : null}
-            </CardContent>
-          </Card>
-
-          <Card>
-            <CardHeader><CardTitle>Prepare for This Role</CardTitle></CardHeader>
-            <CardContent className="space-y-3">
-              <p className="text-sm text-text-muted">
-                Take a live AI mock interview tailored to this job — questions based on the role,
-                company, and required skills.
-              </p>
-              <Button
-                className="w-full"
-                onClick={() => navigate(`/ai-interview?mode=video&jobId=${job._id}`)}
-              >
-                <Video className="mr-2 h-4 w-4" />
-                Start Job-Specific Practice
-              </Button>
-            </CardContent>
-          </Card>
-
-          {job.applyUrl && (
-            <Button className="w-full" variant="secondary" onClick={() => window.open(job.applyUrl, '_blank')}>
-              <ExternalLink className="mr-2 h-4 w-4" /> Apply on Company Site
-            </Button>
-          )}
+          ))}
+          <JobInsightsPanel key={job._id} job={job} />
         </div>
       </div>
     </motion.div>

@@ -1,3 +1,4 @@
+import { trusted } from 'mongoose';
 import { User } from '../models/User.js';
 import { Profile } from '../models/Profile.js';
 import { Application } from '../models/Application.js';
@@ -5,10 +6,12 @@ import { Interview } from '../models/Interview.js';
 import { CodingResult } from '../models/CodingResult.js';
 import { Resume } from '../models/Resume.js';
 import { getAssessmentScoreLabel } from '../constants/academicStreams.js';
+import { escapeRegex } from '../utils/sanitize.js';
 
 export interface PlacementOverview {
   totalStudents: number;
   activeStudents: number;
+  atRiskCount: number;
   averageReadiness: number;
   averageAts: number;
   averageCoding: number;
@@ -50,22 +53,26 @@ export interface PlacementOverview {
   }>;
 }
 
-export async function getPlacementOverview(college?: string): Promise<PlacementOverview> {
+export async function getPlacementOverview(
+  college?: string,
+  exactCollegeMatch = false
+): Promise<PlacementOverview> {
   const userQuery: Record<string, unknown> = { role: 'user', onboardingCompleted: true };
   const users = await User.find(userQuery).select('name email _id');
   const userIds = users.map((u) => u._id);
 
-  const profileQuery: Record<string, unknown> = { userId: { $in: userIds } };
+  const profileQuery: Record<string, unknown> = { userId: trusted({ $in: userIds }) };
   if (college) {
-    profileQuery['education.collegeName'] = { $regex: college, $options: 'i' };
+    const pattern = exactCollegeMatch ? `^${escapeRegex(college.trim())}$` : escapeRegex(college);
+    profileQuery['education.collegeName'] = new RegExp(pattern, 'i');
   }
 
-  const profiles = await Profile.find(profileQuery).populate('userId', 'name email');
+  const profiles = await Profile.find(profileQuery);
 
   const filteredUserIds = profiles.map((p) => p.userId);
 
   const [applications] = await Promise.all([
-    Application.find({ userId: { $in: filteredUserIds } }).populate('jobId', 'title company'),
+    Application.find({ userId: trusted({ $in: filteredUserIds }), status: trusted({ $ne: 'saved' }) }).populate('jobId', 'title company'),
   ]);
 
   const avg = (arr: number[]) =>
@@ -122,8 +129,8 @@ export async function getPlacementOverview(college?: string): Promise<PlacementO
       };
     });
 
-  const atRiskStudents = profiles
-    .filter((p) => p.placementReadinessScore < 50)
+  const needsSupport = profiles.filter(p => p.placementReadinessScore < 50);
+  const atRiskStudents = needsSupport
     .sort((a, b) => a.placementReadinessScore - b.placementReadinessScore)
     .slice(0, 10)
     .map((p) => {
@@ -159,6 +166,7 @@ export async function getPlacementOverview(college?: string): Promise<PlacementO
 
   return {
     totalStudents: profiles.length,
+    atRiskCount: needsSupport.length,
     activeStudents: profiles.filter((p) => p.placementReadinessScore > 0).length,
     averageReadiness: avg(readinessScores),
     averageAts: avg(profiles.map((p) => p.atsScore)),
@@ -166,11 +174,11 @@ export async function getPlacementOverview(college?: string): Promise<PlacementO
     averageInterview: avg(profiles.map((p) => p.interviewScore)),
     placementRate:
       profiles.length > 0
-        ? Math.round((selectedApps.length / profiles.length) * 100)
+        ? Math.round((new Set(selectedApps.map((a) => a.userId.toString())).size / profiles.length) * 100)
         : 0,
     applications: {
       total: applications.length,
-      applied: applications.filter((a) => a.status !== 'saved').length,
+      applied: applications.length,
       interviews: applications.filter((a) =>
         ['interview_scheduled', 'technical_round', 'hr_round'].includes(a.status)
       ).length,
@@ -185,23 +193,29 @@ export async function getPlacementOverview(college?: string): Promise<PlacementO
   };
 }
 
-export async function getStudentDetail(userId: string) {
+export async function getStudentDetail(userId: string, scopedCollege?: string) {
   const [user, profile, applications, interviews, codingResults, resume] = await Promise.all([
-    User.findById(userId).select('name email createdAt'),
+    User.findOne({ _id: userId, role: 'user' }).select('name email createdAt'),
     Profile.findOne({ userId }),
-    Application.find({ userId }).populate('jobId').sort({ updatedAt: -1 }),
+    Application.find({ userId, status: trusted({ $ne: 'saved' }) }).populate('jobId').sort({ updatedAt: -1 }),
     Interview.find({ userId }).sort({ createdAt: -1 }).limit(10),
-    CodingResult.find({ userId }).sort({ completedAt: -1 }).limit(5),
-    Resume.findOne({ userId, isActive: true }).sort({ createdAt: -1 }),
+    CodingResult.find({ userId }).populate('testId', 'title category').sort({ completedAt: -1 }).limit(5),
+    Resume.findOne({ userId, isActive: true, generatedForJobId: null }).sort({ createdAt: -1 }),
   ]);
 
   if (!user || !profile) return null;
+  if (
+    scopedCollege &&
+    profile.education?.collegeName?.trim().toLowerCase() !== scopedCollege.trim().toLowerCase()
+  ) {
+    return null;
+  }
 
   return { user, profile, applications, interviews, codingResults, resume };
 }
 
 export async function getColleges(): Promise<string[]> {
-  const profiles = await Profile.find({ 'education.collegeName': { $ne: '' } }).select(
+  const profiles = await Profile.find({ 'education.collegeName': trusted({ $ne: '' }) }).select(
     'education.collegeName'
   );
   const colleges = [...new Set(profiles.map((p) => p.education.collegeName).filter(Boolean))];

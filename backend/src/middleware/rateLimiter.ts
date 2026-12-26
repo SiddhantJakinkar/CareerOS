@@ -1,12 +1,8 @@
 import rateLimit from 'express-rate-limit';
-import type { Request } from 'express';
+import type { Request, RequestHandler } from 'express';
 
-function keyByUserOrIp(req: Request): string {
-  const auth = req.headers.authorization;
-  if (auth?.startsWith('Bearer ')) {
-    return `user:${auth.slice(7, 30)}`;
-  }
-  return `ip:${req.ip}`;
+export function keyByUserOrIp(req: Request): string {
+  return req.user?.userId ? 'user:' + req.user.userId : 'ip:' + req.ip;
 }
 
 export const generalLimiter = rateLimit({
@@ -44,3 +40,9 @@ export const uploadLimiter = rateLimit({
   standardHeaders: true,
   legacyHeaders: false,
 });
+
+// Optional audio routes accept text-only turns. Their AI request limit still applies.
+export const limitAttachedAudio: RequestHandler = (req, res, next) => {
+  if (!req.file) return next();
+  return uploadLimiter(req, res, next);
+};

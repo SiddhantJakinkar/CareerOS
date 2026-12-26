@@ -21,3 +21,23 @@ export function formatSalary(min?: number, max?: number, currency = 'USD'): stri
   if (min) return `From ${fmt(min)}`;
   return `Up to ${fmt(max!)}`;
 }
+
+export function safeExternalUrl(url?: string | null): string | null {
+  if (!url) return null;
+  try {
+    const parsed = new URL(url);
+    if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+      return parsed.toString();
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
+
+export function openExternalUrl(url?: string | null): void {
+  const safe = safeExternalUrl(url);
+  if (safe) {
+    window.open(safe, '_blank', 'noopener,noreferrer');
+  }
+}

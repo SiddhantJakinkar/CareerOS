@@ -4,14 +4,14 @@ import { cva, type VariantProps } from 'class-variance-authority';
 import { cn } from '@/lib/utils';
 
 const buttonVariants = cva(
-  'inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-[14px] text-sm font-medium transition-all duration-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:pointer-events-none disabled:opacity-50 cursor-pointer',
+  'inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-xl text-sm font-semibold transition-colors duration-200 active:translate-y-px focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:pointer-events-none disabled:opacity-50 cursor-pointer',
   {
     variants: {
       variant: {
-        default: 'bg-primary text-white hover:bg-primary-hover shadow-lg shadow-primary/20',
+        default: 'bg-action text-white hover:bg-primary-hover shadow-sm shadow-action/20',
         secondary: 'bg-surface border border-border text-text-primary hover:bg-surface-hover',
         ghost: 'hover:bg-surface-hover text-text-secondary hover:text-text-primary',
-        destructive: 'bg-error text-white hover:bg-error/90',
+        destructive: 'bg-red-700 text-white hover:bg-red-800',
         outline: 'border border-border bg-transparent hover:bg-surface-hover',
       },
       size: {
@@ -43,7 +43,7 @@ const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
         {...props}
       >
         {loading ? (
-          <span className="h-4 w-4 animate-spin rounded-full border-2 border-current border-t-transparent" />
+          <span role="status" aria-label="Loading" className="h-4 w-4 animate-spin rounded-full border-2 border-current border-t-transparent" />
         ) : (
           children
         )}
@@ -53,4 +53,4 @@ const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
 );
 Button.displayName = 'Button';
 
-export { Button, buttonVariants };
+export { Button };

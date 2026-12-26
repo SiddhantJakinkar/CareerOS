@@ -9,7 +9,7 @@ import {
   updateApplicationSchema,
   coverLetterSchema,
 } from '../controllers/application.controller.js';
-import { validate } from '../middleware/validate.js';
+import { validate, objectIdParamSchema } from '../middleware/validate.js';
 import { authenticate } from '../middleware/auth.js';
 import { aiLimiter } from '../middleware/rateLimiter.js';
 
@@ -19,8 +19,8 @@ router.use(authenticate);
 
 router.get('/', getApplications);
 router.post('/', validate(applicationSchema), createApplication);
-router.patch('/:id', validate(updateApplicationSchema), updateApplication);
+router.patch('/:id', validate(objectIdParamSchema('id'), 'params'), validate(updateApplicationSchema), updateApplication);
 router.post('/cover-letter', aiLimiter, validate(coverLetterSchema), generateCoverLetterHandler);
-router.get('/cover-letter/:jobId', getCoverLetter);
+router.get('/cover-letter/:jobId', validate(objectIdParamSchema('jobId'), 'params'), getCoverLetter);
 
 export default router;

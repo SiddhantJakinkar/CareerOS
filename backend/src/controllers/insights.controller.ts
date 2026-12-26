@@ -8,15 +8,20 @@ import {
   getSalaryPredictionHistory,
 } from '../services/insights.service.js';
 import { logActivity, createNotification } from '../services/recommendation.service.js';
+import { objectIdSchema } from '../middleware/validate.js';
 
 export const jobIdSchema = z.object({
-  jobId: z.string().min(1),
+  jobId: objectIdSchema,
 });
 
 export const salarySchema = z.object({
-  jobId: z.string().optional(),
-  role: z.string().optional(),
-  location: z.string().optional(),
+  jobId: objectIdSchema.optional(),
+  role: z.string().trim().max(120).optional(),
+  location: z.string().trim().max(120).optional(),
+});
+
+export const salaryQuerySchema = z.object({
+  jobId: objectIdSchema.optional(),
 });
 
 export async function companyResearch(req: Request, res: Response, next: NextFunction): Promise<void> {

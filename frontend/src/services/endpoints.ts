@@ -1,3 +1,5 @@
+import type { ProgressReport } from '@/lib/reports';
+import type { ResumeContent, ResumeWorkspace } from '@/lib/resumeDraft';
 import { api } from './api';
 import type {
   ApiResponse,
@@ -5,12 +7,16 @@ import type {
   User,
   Profile,
   Job,
+  JobDetails,
+  JobAdvice,
+  PracticeAnswer,
   Resume,
   Application,
   Interview,
   CodingTest,
   AssessmentHub,
   DashboardData,
+  Roadmap,
 } from '@/types';
 
 export const authApi = {
@@ -38,6 +44,9 @@ export const profileApi = {
 };
 
 export const resumeApi = {
+  getDraft: () => api.get<ApiResponse<ResumeWorkspace>>('/resume/draft'),
+  saveDraft: (revision: number, content: ResumeContent) =>
+    api.put<ApiResponse<ResumeWorkspace>>('/resume/draft', { revision, content }),
   upload: (file: File) => {
     const form = new FormData();
     form.append('resume', file);
@@ -64,8 +73,8 @@ export const jobApi = {
     }>>('/jobs/sync/status'),
   syncFromNetwork: (data?: { search?: string; location?: string; jobType?: string; forceFetch?: boolean }) =>
     api.post<ApiResponse<{ remotive: number; arbeitnow: number; jsearch: number; remoteok: number; adzuna: number; skipped?: boolean }>>('/jobs/sync', data ?? {}),
-  getById: (id: string) => api.get<ApiResponse<{ job: Job; matchAnalysis: unknown }>>(`/jobs/${id}`),
-  getMatch: (id: string) => api.get(`/jobs/${id}/match`),
+  getById: (id: string) => api.get<ApiResponse<JobDetails>>(`/jobs/${encodeURIComponent(id)}`),
+  getMatch: (id: string) => api.get<ApiResponse<{ ai: JobAdvice }>>(`/jobs/${id}/match`),
   recommended: () => api.get<ApiResponse<Job[]>>('/jobs/recommended'),
   trending: () => api.get<ApiResponse<Job[]>>('/jobs/trending'),
   latest: () => api.get<ApiResponse<Job[]>>('/jobs/latest'),
@@ -96,30 +105,34 @@ export const interviewApi = {
       defaultTargetRole?: string;
     }>>('/interview/domains'),
   getAll: () => api.get<ApiResponse<Interview[]>>('/interview'),
-  start: (domain: string, type: 'mock' | 'voice' | 'video' = 'mock') =>
-    api.post('/interview/start', { domain, type }),
-  answer: (interviewId: string, answer: string) =>
-    api.post('/interview/answer', { interviewId, answer }),
-  submitVideoAnswer: (interviewId: string, video: Blob, durationSeconds: number) => {
+  start: (domain: string, type: 'mock' | 'voice' | 'video' = 'mock', count = 5, jobId?: string) =>
+    api.post<ApiResponse<{ interview: Interview }>>('/interview/start', { domain, type, count, jobId }),
+  answer: (interviewId: string, answer: string, questionIndex: number) =>
+    api.post<ApiResponse<{ interview: Interview; evaluation: PracticeAnswer['evaluation']; isComplete: boolean }>>(
+      '/interview/answer', { interviewId, answer, questionIndex }, { timeout: 90000 }),
+  submitVideoAnswer: (interviewId: string, video: Blob, durationSeconds: number, questionIndex: number) => {
     const form = new FormData();
     form.append('video', video, `answer-${Date.now()}.webm`);
     form.append('interviewId', interviewId);
     form.append('durationSeconds', String(durationSeconds));
+    form.append('questionIndex', String(questionIndex));
     return api.post('/interview/video-answer', form, {
       headers: { 'Content-Type': 'multipart/form-data' },
     });
   },
-  getReport: (id: string) => api.get(`/interview/report/${id}`),
+  getReport: (id: string) => api.get(`/interview/report/${encodeURIComponent(id)}`, { timeout: 15000 }),
   startLive: (data: {
     domain?: string;
     inviteToken?: string;
+    attemptId?: string;
     jobId?: string;
     jobTitle?: string;
     companyName?: string;
-  }) => api.post('/interview/live/start', data),
+  }) => api.post('/interview/live/start', data, { timeout: 90000 }),
   liveTurn: (
     interviewId: string,
     opts: {
+      questionIndex: number;
       transcript?: string;
       skipped?: boolean;
       silenceTimeout?: boolean;
@@ -130,13 +143,15 @@ export const interviewApi = {
   ) => {
     const form = new FormData();
     form.append('interviewId', interviewId);
+    form.append('questionIndex', String(opts.questionIndex));
     if (opts.transcript) form.append('transcript', opts.transcript);
     if (opts.skipped) form.append('skipped', 'true');
     if (opts.silenceTimeout) form.append('silenceTimeout', 'true');
     if (opts.afterRetry) form.append('afterRetry', 'true');
     if (opts.durationSeconds != null) form.append('durationSeconds', String(opts.durationSeconds));
-    if (opts.audio) form.append('audio', opts.audio, 'answer.webm');
+    if (opts.audio) form.append('audio', opts.audio, opts.audio.type.includes('mp4') ? 'answer.mp4' : opts.audio.type.includes('ogg') ? 'answer.ogg' : 'answer.webm');
     return api.post('/interview/live/turn', form, {
+      timeout: 120000,
       headers: { 'Content-Type': 'multipart/form-data' },
     });
   },
@@ -153,14 +168,17 @@ export const interviewApi = {
 };
 
 export const voiceApi = {
-  transcribe: (audio: Blob) => {
+  transcribe: (audio: Blob, provider: 'whisper' | 'gemini' = 'whisper') => {
     const form = new FormData();
-    form.append('audio', audio, 'recording.webm');
-    return api.post('/voice/transcribe', form, { headers: { 'Content-Type': 'multipart/form-data' } });
+    form.append('provider', provider);
+    const ext = audio.type.includes('mp4') ? 'mp4' : audio.type.includes('ogg') ? 'ogg' : 'webm';
+    form.append('audio', audio, 'recording.' + ext);
+    return api.post<ApiResponse<{ transcript: string }>>('/voice/transcribe', form, { timeout: 45000, headers: { 'Content-Type': 'multipart/form-data' } });
   },
-  evaluate: (interviewId: string, audio?: Blob, transcript?: string) => {
+  evaluate: (interviewId: string, questionIndex: number, audio?: Blob, transcript?: string) => {
     const form = new FormData();
     form.append('interviewId', interviewId);
+    form.append('questionIndex', String(questionIndex));
     if (audio) form.append('audio', audio, 'recording.webm');
     if (transcript) form.append('transcript', transcript);
     return api.post('/voice/evaluate', form, { headers: { 'Content-Type': 'multipart/form-data' } });
@@ -190,10 +208,10 @@ export const codingApi = {
 export const skillsApi = {
   getGap: (targetRole?: string) =>
     api.get('/skills/gap', { params: targetRole ? { targetRole } : {} }),
-  generateRoadmap: (targetRole: string) => api.post('/skills/roadmap', { targetRole }),
-  getRoadmaps: () => api.get('/skills/roadmap'),
+  generateRoadmap: (targetRole: string) => api.post<ApiResponse<Roadmap>>('/skills/roadmap', { targetRole }),
+  getRoadmaps: () => api.get<ApiResponse<Roadmap[]>>('/skills/roadmap'),
   updateRoadmap: (id: string, weekIndex: number, completed: boolean) =>
-    api.patch(`/skills/roadmap/${id}`, { weekIndex, completed }),
+    api.patch<ApiResponse<Roadmap>>(`/skills/roadmap/${id}`, { weekIndex, completed }),
 };
 
 export const linkedinApi = {
@@ -204,11 +222,11 @@ export const linkedinApi = {
 export const dashboardApi = {
   get: () => api.get<ApiResponse<DashboardData>>('/dashboard'),
   getReports: () => api.get('/dashboard/reports'),
-  getAnalytics: () => api.get('/dashboard/analytics'),
+  getAnalytics: () => api.get<ApiResponse<ProgressReport>>('/dashboard/analytics', { params: { view: 'progress' } }),
 };
 
 export const notificationApi = {
-  getAll: () => api.get('/notifications'),
+  getAll: (unread = false) => api.get(unread ? '/notifications?unread=1' : '/notifications'),
   getUnreadCount: () => api.get('/notifications/unread-count'),
   markRead: (id: string) => api.patch(`/notifications/${id}/read`),
   markAllRead: () => api.patch('/notifications/read-all'),

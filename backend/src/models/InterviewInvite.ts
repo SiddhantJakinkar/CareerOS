@@ -13,6 +13,7 @@ export interface IInterviewInvite extends Document {
   expiresAt: Date;
   maxQuestions: number;
   usedBy?: Types.ObjectId;
+  attemptId?: string;
   interviewId?: Types.ObjectId;
   status: 'active' | 'used' | 'expired';
   createdAt: Date;
@@ -30,6 +31,7 @@ const inviteSchema = new Schema<IInterviewInvite>(
     expiresAt: { type: Date, required: true },
     maxQuestions: { type: Number, default: 6 },
     usedBy: { type: Schema.Types.ObjectId, ref: 'User' },
+    attemptId: { type: String, select: false },
     interviewId: { type: Schema.Types.ObjectId, ref: 'Interview' },
     status: { type: String, enum: ['active', 'used', 'expired'], default: 'active' },
   },

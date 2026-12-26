@@ -1,0 +1,284 @@
+.public-page button:not(:disabled), .public-page summary { cursor: pointer }
+.flight-wrap { width: min(85%, 1260px); margin-inline: auto }
+.landing section { scroll-margin-top: 36px }
+.landing h2 { font-size: clamp(32px, 3.25vw, 52px); line-height: 1.1; font-weight: 680; letter-spacing: -.055em }
+.flight-hero {
+  position: relative;
+  isolation: isolate;
+  min-height: clamp(610px, 47.5vw, 810px);
+  background: linear-gradient(108deg, #fff 0%, #e5f5ff 42%, #bcdeff);
+  padding-bottom: 78px;
+}
+.flight-hero::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: linear-gradient(#ffffff52, transparent 25%, transparent 89%, #fff),
+    url('/sky.webp') center center / 100% 100% no-repeat;
+}
+.flight-nav, .flight-actions, .flight-links, .flight-links button, .flight-badge, .hero-actions, .flight-button,
+.landing footer .flight-wrap, .flight-menu [role="menuitem"], .tool-example button {
+  display: flex;
+  align-items: center;
+}
+.flight-nav {
+  justify-content: space-between;
+  height: clamp(80px, 6.55vw, 108px);
+  font-size: 15px;
+  font-weight: 580;
+  position: relative;
+  z-index: 3;
+}
+.flight-links { gap: clamp(22px, 2.8vw, 48px); margin-left: 4vw }
+.flight-links button { gap: 5px }
+.flight-links button[data-state="open"] svg { transform: rotate(180deg) }
+.flight-actions { gap: 26px }
+.flight-nav a:not(.flight-button):hover, .flight-links button:hover, .landing footer a:not(.flight-button):hover { color: var(--blue) }
+.mobile-toggle { display: none }
+.flight-menu {
+  background: white;
+  color: var(--ink);
+  border: 1px solid #e4ecf6;
+  padding: 7px;
+  border-radius: 20px;
+  min-width: 216px;
+  box-shadow: 0 16px 54px #132c581f;
+  font-size: 15px;
+  font-weight: 550;
+}
+.flight-menu [role="menuitem"] { padding: 9px 14px; gap: 12px; border-radius: 14px; cursor: pointer }
+.flight-menu [data-highlighted] { background: #eff6ff; outline: none }
+.flight-button {
+  justify-content: center;
+  width: fit-content;
+  gap: 10px;
+  padding: 0 24px;
+  min-height: 54px;
+  background: var(--blue);
+  color: white;
+  border-radius: 99px;
+  font-weight: 630;
+  letter-spacing: -.018em;
+  box-shadow: 0 5px 14px #1347c625, inset 0 1px 2px #ffffff38;
+  transition: background .18s, transform .18s, box-shadow .18s;
+}
+.flight-button:hover { background: #0944cc; transform: translateY(-2px); box-shadow: 0 7px 17px #1347c638 }
+.flight-button:active { transform: translateY(0) }
+.flight-nav .flight-button, .demo-window .flight-button, .landing footer .flight-button {
+  min-height: 43px;
+  padding-inline: 19px;
+  font-size: 15px;
+}
+.dark-ink { background: var(--ink); box-shadow: none }
+.flight-copy { padding-top: clamp(56px, 4.5vw, 85px) }
+.flight-badge {
+  width: fit-content;
+  gap: 8px;
+  border-radius: 99px;
+  padding: 7px 14px;
+  background: #ffffffb5;
+  border: 1px solid #c4dffa;
+  box-shadow: 0 2px 6px #4489ca0a;
+  color: #1848b6;
+  font-size: 14px;
+  font-weight: 600;
+}
+.flight-badge svg { fill: #2169fa; color: #2169fa }
+.flight-copy h1 {
+  margin: 23px 0 22px -0.043em;
+  font-size: clamp(62px, 6.15vw, 104px);
+  letter-spacing: -.065em;
+  word-spacing: .018em;
+  line-height: 1.01;
+  font-weight: 660;
+}
+.flight-copy em {
+  font-family: 'Instrument Serif', serif;
+  font-weight: 400;
+  letter-spacing: -.035em;
+  font-size: 1.12em;
+  color: var(--blue);
+  line-height: .85;
+}
+.flight-copy p { max-width: min(45%, 520px); font-size: clamp(17px, 1.34vw, 21px); line-height: 1.54; color: #364863; letter-spacing: -.018em }
+.hero-actions { gap: 14px; margin-top: 32px }
+.watch { gap: 9px; color: var(--ink); background: #ffffffc9; border: 1px solid #b9cfe6; box-shadow: 0 2px 4px #27456408 }
+.watch:hover { background: white; box-shadow: 0 6px 18px #27456417 }
+.toolkit { padding-top: clamp(20px, 2.1vw, 36px) }
+.toolkit h2 { font-size: clamp(30px, 2.55vw, 42px) }
+.circle-control, .tool-link {
+  flex-shrink: 0;
+  width: 42px;
+  aspect-ratio: 1;
+  display: grid;
+  place-items: center;
+  border: 1px solid #cad5e3;
+  border-radius: 50%;
+  transition: background .2s, color .2s, border-color .2s;
+}
+.circle-control:disabled { opacity: .48 }
+.circle-control:hover:enabled, .tool-card:hover .tool-link { background: var(--ink); color: white; border-color: var(--ink) }
+.tool-row {
+  --gutter: clamp(14px, 1.4vw, 24px);
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: calc((100% - 3 * var(--gutter)) / 4);
+  gap: var(--gutter);
+  overflow-x: auto;
+  scroll-snap-type: x mandatory;
+  scroll-behavior: smooth;
+  scrollbar-width: none;
+  margin: 15px -5px 0;
+  padding: 10px 5px;
+  scroll-padding-inline: 5px;
+}
+.tool-row::-webkit-scrollbar { display: none }
+.tool-card {
+  position: relative;
+  scroll-snap-align: start;
+  display: flex;
+  flex-direction: column;
+  text-align: left;
+  align-items: start;
+  padding: clamp(20px, 1.8vw, 30px);
+  border-radius: 24px;
+}
+.tool-link { width: 35px; position: absolute; top: 20px; right: 20px; background: #ffffffaa; border-color: transparent }
+.flight-menu .tool-art { width: 28px }
+.tool-card .tool-art {
+  width: clamp(80px, 6.6vw, 108px);
+  margin: -6px 0 16px -6px;
+  transition: transform .3s ease;
+}
+.tool-card:is(:hover,:focus-visible) .tool-art { transform: translateY(-4px) rotate(-6deg) scale(1.05) }
+.tool-card strong { font-size: clamp(19px, 1.55vw, 25px); line-height: 1.2; font-weight: 700; letter-spacing: -.04em }
+.tool-card > span:last-child { margin-top: 8px; font-size: 15px; line-height: 1.5; color: #394963 }
+.flight-guide, .college-block, .flight-faq {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  align-items: center;
+  gap: 9%;
+  margin-block: clamp(72px, 8vw, 132px);
+}
+.flight-guide h2 { margin-bottom: 32px }
+.guide-step, .flight-faq details { border-bottom: 1px solid #dce4f0 }
+.guide-step > button, .flight-faq summary {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 15px;
+  text-align: left;
+  font-size: clamp(17px, 1.48vw, 23px);
+  font-weight: 630;
+  letter-spacing: -.025em;
+  padding: 22px 0;
+}
+.guide-step button[aria-expanded="true"], .flight-faq details[open] summary { color: var(--blue) }
+.guide-step button span { font-size: 14px; font-weight: 650; width: 22px }
+.guide-step svg, .flight-faq svg { margin-left: auto; flex-shrink: 0 }
+.guide-step p, .flight-faq p { color: #445571; margin: -6px 0 26px; line-height: 1.65 }
+.guide-step p { margin-left: 37px }
+.guide-example { padding: 9%; border-radius: 30px; transition: background-color .3s }
+.guide-example .tool-example { min-height: 300px; box-shadow: 0 20px 40px #1e3d7112 }
+.tool-example {
+  border-radius: 20px;
+  padding: clamp(20px, 2.1vw, 32px);
+  display: flex;
+  flex-direction: column;
+  align-items: start;
+  justify-content: center;
+  gap: 15px;
+  color: #354665;
+}
+.tool-example strong { font-size: 19px; letter-spacing: -.03em; color: var(--ink) }
+.tool-example button { gap: 6px; padding: 9px 14px; border: 1px solid #cad5eb; border-radius: 24px; font-weight: 600; font-size: 14px; background: white; color: #104bcf }
+.tool-example button:hover, .tool-example button[aria-pressed="true"] { background: var(--blue); border-color: transparent; color: white }
+.demo-window {
+  position: fixed;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 50;
+  width: min(94vw, 510px);
+  padding: clamp(18px, 3vw, 30px);
+  max-height: 92dvh;
+  overflow-y: auto;
+  border-radius: 26px;
+  box-shadow: 0 20px 70px #00183a35;
+}
+.demo-window .tool-example { min-height: 258px }
+.college-block { background: #0c204d; color: white; padding: 6%; border-radius: 32px; grid-template-columns: 1.3fr 1fr }
+.college-block h2 { font-size: clamp(28px, 2.75vw, 44px) }
+.college-block > div:first-child p { margin-block: 20px 28px; line-height: 1.6; color: #cfdef8; max-width: 47ch }
+.college-chart { display: grid; gap: 18px; background: #ffffff0d; border: 1px solid #ffffff2f; padding: 9%; border-radius: 24px }
+.flight-faq { align-items: start; grid-template-columns: .8fr 1.2fr }
+.flight-faq details:first-child { border-top: 1px solid #dce4f0 }
+.flight-faq summary::-webkit-details-marker { display: none }
+.flight-faq details[open] svg { transform: rotate(45deg) }
+.landing footer { background: #f2f7ff }
+.landing footer .flight-wrap { gap: 28px; font-weight: 560; padding-block: 42px; flex-wrap: wrap }
+.landing footer a:first-child { margin-right: auto }
+
+@media (min-width: 1900px) {
+  .flight-hero::before { background-size: 100% 100%, 1900px 100%; mask-image: linear-gradient(to right, transparent, black calc(50% - 780px), black calc(50% + 780px), transparent) }
+  .flight-hero { background: linear-gradient(#d7edff, #fff) }
+}
+@media (max-width: 1100px) {
+  .flight-wrap { width: 90% }
+  .flight-hero { min-height: 560px }
+  .flight-links { margin-left: 0; gap: 18px }
+  .flight-actions { gap: 18px }
+  .flight-copy { padding-top: 40px }
+  .flight-nav { font-size: 14px }
+  .tool-row { grid-auto-columns: calc((100% - var(--gutter) * 2) / 3) }
+}
+@media (max-width: 930px) {
+  .flight-links { display: none }
+  .mobile-toggle { display: grid; place-items: center; width: 40px; height: 40px }
+  .flight-guide, .flight-faq, .college-block { gap: 5% }
+  .flight-copy h1 { font-size: 6.6vw }
+  .flight-copy p { max-width: 48%; font-size: 16px }
+  .flight-hero { min-height: 490px }
+  .hero-actions .flight-button { padding-inline: 18px; font-size: 15px; min-height: 49px }
+  .flight-hero::before { background-size: 100% 100%, 100% 94%; background-position: bottom; background-repeat: no-repeat; mask-image: linear-gradient(transparent 6%, black 23%) }
+  .tool-row { grid-auto-columns: calc((100% - var(--gutter) * 2) / 3) }
+}
+@media (max-width: 740px) {
+  .flight-wrap { width: calc(100% - 40px) }
+  .flight-nav { height: 70px }
+  .flight-nav > a { font-size: 21px; gap: 3px }
+  .flight-nav > a img { width: 33px }
+  .flight-nav .flight-button { display: none }
+  .flight-actions { gap: 12px }
+  .flight-hero { background: linear-gradient(120deg, #fff, #e2f3ff 43%, #addbff); padding-bottom: min(74vw, 406px) }
+  .flight-hero::before {
+    background: linear-gradient(transparent 92%, white), url('/sky.webp') 96% bottom / auto 100% no-repeat;
+    inset: auto 0 0;
+    height: min(80vw, 440px);
+    mask-image: linear-gradient(transparent, black 17%);
+  }
+  .flight-copy { text-align: center; padding-top: 30px }
+  .flight-badge { margin-inline: auto; font-size: 12px; padding: 6px 12px; gap: 6px }
+  .flight-copy h1 { font-size: clamp(37px, 11.6vw, 72px); margin-block: 20px 18px; line-height: 1.04 }
+  .flight-copy p { max-width: 400px; margin: auto; font-size: 16px; text-wrap: pretty }
+  .hero-actions { margin-top: 24px; gap: 10px; justify-content: center }
+  .hero-actions .flight-button { padding-inline: 16px; font-size: 14px; gap: 7px }
+  .toolkit { padding-top: 16px }
+  .toolkit h2 { font-size: clamp(22px, 5.8vw, 30px) }
+  .circle-control { width: 36px }
+  .tool-row { grid-auto-columns: min(76vw, 290px); margin-right: -20px; padding-right: 20px; margin-top: 8px }
+  .tool-card { border-radius: 20px; padding: 22px }
+  .flight-guide, .college-block, .flight-faq { grid-template-columns: 100%; gap: 28px }
+  .flight-guide h2 { margin-bottom: 12px }
+  .flight-faq br { display: none }
+  .college-block { padding: 32px 24px }
+  .guide-example { padding: 20px }
+  .landing footer .flight-wrap { gap: 18px; font-size: 14px }
+  .landing footer a:first-child { width: 100% }
+}
+@media (max-width: 380px) {
+  .hero-actions .flight-button, .demo-window .flight-button { padding-inline: 10px; font-size: 13px }
+  .hero-actions svg { width: 14px }
+  .toolkit h2 { max-width: 180px }
+}

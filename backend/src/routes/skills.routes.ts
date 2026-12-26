@@ -6,8 +6,9 @@ import {
   updateRoadmapProgress,
   skillGapSchema,
   roadmapSchema,
+  updateRoadmapSchema,
 } from '../controllers/skills.controller.js';
-import { validate } from '../middleware/validate.js';
+import { validate, objectIdParamSchema } from '../middleware/validate.js';
 import { authenticate } from '../middleware/auth.js';
 import { aiLimiter } from '../middleware/rateLimiter.js';
 
@@ -18,6 +19,11 @@ router.use(authenticate);
 router.get('/gap', validate(skillGapSchema, 'query'), aiLimiter, getSkillGap);
 router.post('/roadmap', aiLimiter, validate(roadmapSchema), generateRoadmapHandler);
 router.get('/roadmap', getRoadmaps);
-router.patch('/roadmap/:id', updateRoadmapProgress);
+router.patch(
+  '/roadmap/:id',
+  validate(objectIdParamSchema('id'), 'params'),
+  validate(updateRoadmapSchema),
+  updateRoadmapProgress
+);
 
 export default router;

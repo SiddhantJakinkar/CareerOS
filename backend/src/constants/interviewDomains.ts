@@ -44,6 +44,11 @@ export const DOMAIN_LABELS: Record<InterviewDomainId, string> = Object.fromEntri
   INTERVIEW_DOMAINS.map((d) => [d.id, d.label])
 ) as Record<InterviewDomainId, string>;
 
+function containsKeyword(text: string, keyword: string) {
+  // Keywords are the fixed vocabulary above. Avoid matching Java in JavaScript or AI in email.
+  return (' ' + text.replace(/[^a-z0-9]+/g, ' ') + ' ').includes(' ' + keyword + ' ');
+}
+
 function profileHaystack(profile: IProfile | null): string {
   const targetRole = profile?.careerPreferences?.targetRole?.trim() ?? '';
   const branch = profile?.education?.branch?.trim() ?? '';
@@ -74,7 +79,7 @@ export function inferInterviewDomain(profile: IProfile | null): {
 
   for (const domain of candidates) {
     for (const keyword of domain.keywords) {
-      if (haystack.includes(keyword)) {
+      if (containsKeyword(haystack, keyword)) {
         return {
           domain: domain.id,
           reason: profile?.careerPreferences?.targetRole
@@ -120,7 +125,9 @@ export function inferInterviewDomainFromJob(job: {
   for (const domain of INTERVIEW_DOMAINS) {
     let score = 0;
     for (const keyword of domain.keywords) {
-      if (haystack.includes(keyword)) score += 1;
+      if (containsKeyword(haystack, keyword)) {
+        score += containsKeyword(job.title.toLowerCase(), keyword) ? 3 : 1;
+      }
     }
     if (score > bestScore) {
       bestScore = score;
@@ -129,14 +136,6 @@ export function inferInterviewDomainFromJob(job: {
   }
 
   if (bestScore > 0) return best;
-
-  if (/software|developer|engineer|programmer|full[\s-]?stack|frontend|backend|devops|sde|intern/i.test(haystack)) {
-    if (haystack.includes('python') || haystack.includes('django')) return 'python';
-    if (haystack.includes('java') || haystack.includes('spring')) return 'java';
-    if (haystack.includes('react') || haystack.includes('frontend')) return 'react';
-    if (haystack.includes('node')) return 'nodejs';
-    return 'python';
-  }
 
   return 'hr';
 }

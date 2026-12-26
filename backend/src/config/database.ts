@@ -4,6 +4,7 @@ import { logger } from '../utils/logger.js';
 
 export async function connectDatabase(): Promise<void> {
   try {
+    mongoose.set('sanitizeFilter', true);
     await mongoose.connect(env.MONGODB_URI);
     logger.info('MongoDB connected successfully');
   } catch (error) {

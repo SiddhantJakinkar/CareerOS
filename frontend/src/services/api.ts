@@ -1,6 +1,6 @@
+import { useAuthStore } from '@/store';
 import axios, { type AxiosError, type InternalAxiosRequestConfig } from 'axios';
 import {
-  clearTokens,
   getAccessToken,
   getCsrfToken,
   setAccessToken,
@@ -35,34 +35,37 @@ api.interceptors.request.use((config: InternalAxiosRequestConfig) => {
   return config;
 });
 
-let isRefreshing = false;
-let refreshSubscribers: Array<(token: string) => void> = [];
+let pendingRefresh: { userId: string; promise: Promise<string | null> } | undefined;
 
-function subscribeTokenRefresh(cb: (token: string) => void) {
-  refreshSubscribers.push(cb);
+export function refreshSession(): Promise<string | null> {
+  const userId = useAuthStore.getState().user?.id;
+  if (!userId) return Promise.resolve(null);
+  if (pendingRefresh?.userId === userId) return pendingRefresh.promise;
+  const promise = requestRefresh(userId).finally(() => {
+    if (pendingRefresh?.promise === promise) pendingRefresh = undefined;
+  });
+  pendingRefresh = { userId, promise };
+  return promise;
 }
 
-function onTokenRefreshed(token: string) {
-  refreshSubscribers.forEach((cb) => cb(token));
-  refreshSubscribers = [];
-}
-
-export async function refreshSession(): Promise<string | null> {
+async function requestRefresh(userId: string): Promise<string | null> {
   try {
     const csrfRes = await axios.get(`${API_URL}/auth/csrf`, { withCredentials: true });
     const csrf = csrfRes.data?.data?.csrfToken as string | undefined;
-    if (csrf) setCsrfToken(csrf);
+    if (!csrf || useAuthStore.getState().user?.id !== userId) return null;
 
     const { data } = await axios.post(
       `${API_URL}/auth/refresh`,
       {},
       {
         withCredentials: true,
-        headers: csrf ? { 'X-CSRF-Token': csrf } : {},
+        headers: { 'X-CSRF-Token': csrf },
       }
     );
     const newAccess: string = data.data.accessToken;
     const newCsrf: string | undefined = data.data.csrfToken;
+    if (!newAccess || data.data.user?.id !== userId || useAuthStore.getState().user?.id !== userId) return null;
+    useAuthStore.getState().setUser(data.data.user);
     setAccessToken(newAccess);
     if (newCsrf) setCsrfToken(newCsrf);
     return newAccess;
@@ -76,37 +79,20 @@ api.interceptors.response.use(
   async (error: AxiosError) => {
     const original = error.config as InternalAxiosRequestConfig & { _retry?: boolean };
 
-    if (error.response?.status === 401 && !original._retry) {
-      original._retry = true;
-
-      if (isRefreshing) {
-        return new Promise((resolve) => {
-          subscribeTokenRefresh((token) => {
-            if (original.headers) original.headers.Authorization = `Bearer ${token}`;
-            resolve(api(original));
-          });
-        });
-      }
-
-      isRefreshing = true;
-      try {
-        const newAccess = await refreshSession();
-        if (!newAccess) throw new Error('refresh failed');
-        if (original.headers) original.headers.Authorization = `Bearer ${newAccess}`;
-        onTokenRefreshed(newAccess);
-        return api(original);
-      } catch {
-        clearTokens();
-        const { useAuthStore } = await import('@/store');
-        useAuthStore.getState().logout();
-        window.location.href = '/login';
-        return Promise.reject(error);
-      } finally {
-        isRefreshing = false;
-      }
+    const token = getAccessToken();
+    const userId = useAuthStore.getState().user?.id;
+    if (error.response?.status !== 401 || !original || original._retry || !token || !userId ||
+        ['/auth/login', '/auth/register', '/auth/google', '/auth/2fa/verify', '/auth/refresh'].includes(original.url ?? '') || original.headers.Authorization !== 'Bearer ' + token) {
+      throw error;
     }
-
-    return Promise.reject(error);
+    original._retry = true;
+    const access = await refreshSession();
+    if (useAuthStore.getState().user?.id !== userId) throw error;
+    if (!access) {
+      useAuthStore.getState().logout();
+      throw error;
+    }
+    return api(original);
   }
 );
 

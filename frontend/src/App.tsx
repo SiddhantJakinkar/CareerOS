@@ -1,13 +1,14 @@
-import { lazy, Suspense } from 'react';
-import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
+import { lazy, Suspense, useLayoutEffect, useState } from 'react';
+import { BrowserRouter, Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { useAuthStore, useUIStore } from '@/store';
 import { Toaster } from 'sonner';
-import { AppLayout } from '@/components/layout/AppLayout';
 import { ProtectedRoute, AuthRoute, OnboardingRoute } from '@/components/layout/ProtectedRoute';
 import { AuthBootstrap } from '@/components/layout/AuthBootstrap';
 import { CounselorRoute } from '@/components/layout/CounselorRoute';
 import { PageSkeleton } from '@/components/ui/skeleton';
 
+const AppLayout = lazy(() => import('@/components/layout/AppLayout').then(({ AppLayout }) => ({ default: AppLayout })));
 const LandingPage = lazy(() => import('@/pages/LandingPage'));
 const LoginPage = lazy(() => import('@/pages/auth/LoginPage'));
 const RegisterPage = lazy(() => import('@/pages/auth/RegisterPage'));
@@ -16,6 +17,7 @@ const OnboardingPage = lazy(() => import('@/pages/onboarding/OnboardingPage'));
 const DashboardPage = lazy(() => import('@/pages/dashboard/DashboardPage'));
 const JobSearchPage = lazy(() => import('@/pages/jobs/JobSearchPage'));
 const JobDetailsPage = lazy(() => import('@/pages/jobs/JobDetailsPage'));
+const ResumeBuilderPage = lazy(() => import('@/pages/resume/ResumeBuilderPage'));
 const ResumeAnalyzerPage = lazy(() => import('@/pages/resume/ResumeAnalyzerPage'));
 const AIInterviewPage = lazy(() => import('@/pages/interview/AIInterviewPage'));
 const JoinInterviewPage = lazy(() => import('@/pages/interview/JoinInterviewPage'));
@@ -31,31 +33,66 @@ const CareerChatPage = lazy(() => import('@/pages/chat/CareerChatPage'));
 const PlacementCellPage = lazy(() => import('@/pages/placement/PlacementCellPage'));
 const PlacementStudentPage = lazy(() => import('@/pages/placement/PlacementStudentPage'));
 
-const queryClient = new QueryClient({
-  defaultOptions: {
-    queries: {
-      staleTime: 5 * 60 * 1000,
-      gcTime: 10 * 60 * 1000,
-      retry: (failureCount, error) => {
-        // Never retry 401/403/404 — retrying auth errors causes request bursts
-        const status = (error as { response?: { status?: number } })?.response?.status;
-        if (status === 401 || status === 403 || status === 404) return false;
-        return failureCount < 1;
+function createQueryClient() {
+  return new QueryClient({
+    defaultOptions: {
+      queries: {
+        staleTime: 5 * 60 * 1000,
+        gcTime: 10 * 60 * 1000,
+        retry: (failureCount, error) => {
+          // Never retry 401/403/404 — retrying auth errors causes request bursts
+          const status = (error as { response?: { status?: number } })?.response?.status;
+          if (status === 401 || status === 403 || status === 404) return false;
+          return failureCount < 1;
+        },
+        refetchOnWindowFocus: false,
+        refetchOnReconnect: false,
       },
-      refetchOnWindowFocus: false,
-      refetchOnReconnect: false,
     },
-  },
-});
+  });
+}
+
+const routeTitles: Record<string, string> = {
+  dashboard: 'Dashboard', login: 'Sign in', register: 'Create account', 'verify-email': 'Verify email',
+  onboarding: 'Set up your profile', 'career-chat': 'Career Copilot', jobs: 'Job search',
+  'resume-builder': 'Resume Builder', 'resume-analyzer': 'Resume Analyzer', 'ai-interview': 'AI Interview',
+  interview: 'Screening interview', coding: 'Assessments', 'skill-gap': 'Skill Gap', roadmap: 'Roadmap',
+  linkedin: 'LinkedIn Analyzer', applications: 'Applications', reports: 'Progress & reports',
+  profile: 'Profile', notifications: 'Notifications', 'placement-cell': 'Placement Cell',
+};
+
+function ScrollToTop() {
+  const { pathname } = useLocation();
+  useLayoutEffect(() => {
+    const title = pathname.startsWith('/placement-cell/students/') ? 'Student overview'
+      : pathname.startsWith('/jobs/') ? 'Job details' : routeTitles[pathname.split('/')[1]];
+    document.title = title ? title + ' · CareerOS' : 'CareerOS — Placement Copilot';
+    if (!window.location.hash) window.scrollTo({ top: 0, behavior: 'instant' });
+  }, [pathname]);
+  return null;
+}
 
 function LazyPage({ children }: { children: React.ReactNode }) {
   return <Suspense fallback={<PageSkeleton />}>{children}</Suspense>;
 }
 
 export default function App() {
+  const userId = useAuthStore((s) => s.user?.id);
+  return <Session key={userId ?? 'guest'} />;
+}
+
+// A fresh provider isolates cached results and pending mutations between accounts.
+function Session() {
+  const theme = useUIStore((s) => s.theme);
+  const [queryClient] = useState(() => {
+    const client = createQueryClient();
+    client.setQueryDefaults(['resume-edits'], { gcTime: Infinity });
+    return client;
+  });
   return (
     <QueryClientProvider client={queryClient}>
       <BrowserRouter>
+        <ScrollToTop />
         <AuthBootstrap>
         <Routes>
           <Route path="/verify-email" element={<LazyPage><VerifyEmailPage /></LazyPage>} />
@@ -69,11 +106,12 @@ export default function App() {
           </Route>
 
           <Route element={<ProtectedRoute />}>
-            <Route element={<AppLayout />}>
+            <Route element={<LazyPage><AppLayout /></LazyPage>}>
               <Route path="/dashboard" element={<LazyPage><DashboardPage /></LazyPage>} />
               <Route path="/career-chat" element={<LazyPage><CareerChatPage /></LazyPage>} />
               <Route path="/jobs" element={<LazyPage><JobSearchPage /></LazyPage>} />
               <Route path="/jobs/:id" element={<LazyPage><JobDetailsPage /></LazyPage>} />
+              <Route path="/resume-builder" element={<LazyPage><ResumeBuilderPage /></LazyPage>} />
               <Route path="/resume-analyzer" element={<LazyPage><ResumeAnalyzerPage /></LazyPage>} />
               <Route path="/ai-interview" element={<LazyPage><AIInterviewPage /></LazyPage>} />
               <Route path="/interview/join/:token" element={<LazyPage><JoinInterviewPage /></LazyPage>} />
@@ -91,7 +129,7 @@ export default function App() {
             </Route>
 
             <Route element={<CounselorRoute />}>
-              <Route element={<AppLayout />}>
+              <Route element={<LazyPage><AppLayout /></LazyPage>}>
                 <Route path="/placement-cell" element={<LazyPage><PlacementCellPage /></LazyPage>} />
                 <Route path="/placement-cell/students/:userId" element={<LazyPage><PlacementStudentPage /></LazyPage>} />
               </Route>
@@ -103,7 +141,8 @@ export default function App() {
         </Routes>
         </AuthBootstrap>
       </BrowserRouter>
-      <Toaster theme="dark" position="top-right" richColors />
+      <Toaster theme={theme} position="bottom-right" richColors closeButton visibleToasts={2}
+        mobileOffset={{ bottom: 'max(16px, env(safe-area-inset-bottom))', left: 14, right: 14 }} />
     </QueryClientProvider>
   );
 }

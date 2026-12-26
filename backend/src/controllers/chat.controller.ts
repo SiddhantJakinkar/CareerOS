@@ -7,10 +7,11 @@ import {
   sendMessage,
 } from '../services/chat.service.js';
 import { logActivity } from '../services/recommendation.service.js';
+import { objectIdSchema } from '../middleware/validate.js';
 
 export const sendMessageSchema = z.object({
-  message: z.string().min(1).max(2000),
-  chatId: z.string().optional(),
+  message: z.string().trim().min(1).max(2000),
+  chatId: objectIdSchema.optional(),
 });
 
 export async function getConversations(req: Request, res: Response, next: NextFunction): Promise<void> {

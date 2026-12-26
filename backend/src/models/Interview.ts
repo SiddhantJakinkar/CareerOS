@@ -1,4 +1,5 @@
 import mongoose, { Document, Schema, Types } from 'mongoose';
+import { interviewAnswerSchema, type IInterviewAnswer } from './InterviewAnswer.js';
 import { INTERVIEW_DOMAIN_IDS } from '../constants/interviewDomains.js';
 
 export type InterviewDomain = (typeof INTERVIEW_DOMAIN_IDS)[number];
@@ -32,7 +33,9 @@ export interface IInterview extends Document {
   status: 'in_progress' | 'completed' | 'abandoned';
   questions: string[];
   currentQuestionIndex: number;
-  metrics: IInterviewMetrics;
+  metrics: IInterviewMetrics & { structure?: number };
+  scoreTotals?: IInterviewMetrics & { count: number };
+  practiceAnswers?: IInterviewAnswer[];
   overallScore: number;
   feedback: string;
   suggestions: string[];
@@ -59,7 +62,17 @@ const interviewSchema = new Schema<IInterview>(
       confidence: { type: Number, default: 0 },
       problemSolving: { type: Number, default: 0 },
       clarity: { type: Number, default: 0 },
+      structure: Number,
     },
+    scoreTotals: {
+      type: new Schema({
+        technicalKnowledge: Number, communication: Number, confidence: Number,
+        problemSolving: Number, clarity: Number, count: Number,
+      }, { _id: false }),
+      default: undefined,
+    },
+    // Bounded rounds save each answer with its question index in one write.
+    practiceAnswers: { type: [interviewAnswerSchema], default: undefined, select: false },
     overallScore: { type: Number, default: 0 },
     feedback: { type: String, default: '' },
     suggestions: { type: [String], default: [] },

@@ -1,10 +1,36 @@
+import { z } from 'zod';
 import { Request, Response, NextFunction } from 'express';
 import { getPlacementOverview, getStudentDetail, getColleges } from '../services/placement.service.js';
+import { User } from '../models/User.js';
+import { AppError } from '../middleware/errorHandler.js';
+
+export const overviewQuerySchema = z.object({
+  college: z.string().trim().max(120).optional(),
+});
+
+export function resolveCounselorCollege(
+  role: string | undefined,
+  collegeName: string | undefined
+): string | undefined {
+  if (role === 'admin') return undefined;
+  const trimmed = collegeName?.trim();
+  if (!trimmed) {
+    throw new AppError('Counselor institution not assigned', 403);
+  }
+  return trimmed;
+}
+
+async function getScopedCollegeForStaff(req: Request): Promise<string | undefined> {
+  const staff = await User.findById(req.user!.userId).select('role assignedCollege').lean();
+  if (!staff || !['admin', 'counselor'].includes(staff.role)) throw new AppError('Forbidden', 403);
+  return resolveCounselorCollege(staff.role, staff.assignedCollege);
+}
 
 export async function getOverview(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {
-    const college = req.query.college as string | undefined;
-    const overview = await getPlacementOverview(college);
+    const scopedCollege = await getScopedCollegeForStaff(req);
+    const college = scopedCollege ?? (req.query.college as string | undefined);
+    const overview = await getPlacementOverview(college, true);
     res.json({ success: true, data: overview });
   } catch (error) {
     next(error);
@@ -13,6 +39,11 @@ export async function getOverview(req: Request, res: Response, next: NextFunctio
 
 export async function getCollegesList(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {
+    const scopedCollege = await getScopedCollegeForStaff(req);
+    if (scopedCollege) {
+      res.json({ success: true, data: [scopedCollege] });
+      return;
+    }
     const colleges = await getColleges();
     res.json({ success: true, data: colleges });
   } catch (error) {
@@ -22,7 +53,8 @@ export async function getCollegesList(req: Request, res: Response, next: NextFun
 
 export async function getStudent(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {
-    const detail = await getStudentDetail(String(req.params.userId));
+    const scopedCollege = await getScopedCollegeForStaff(req);
+    const detail = await getStudentDetail(String(req.params.userId), scopedCollege);
     if (!detail) {
       res.status(404).json({ success: false, message: 'Student not found' });
       return;

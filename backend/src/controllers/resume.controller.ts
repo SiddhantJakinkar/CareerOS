@@ -1,8 +1,11 @@
+import { trusted } from 'mongoose';
 import { Request, Response, NextFunction } from 'express';
 import { Resume } from '../models/Resume.js';
 import { Profile } from '../models/Profile.js';
 import { Report } from '../models/Report.js';
 import { uploadToCloudinary } from '../config/cloudinary.js';
+import { extractTextFromDocx } from '../utils/docxParser.js';
+import { invalidateUserCaches } from '../utils/cache.js';
 import { extractTextFromPdf } from '../utils/pdfParser.js';
 import { analyzeResume, generateResume as aiGenerateResume } from '../ai/prompts/index.js';
 import { AppError } from '../middleware/errorHandler.js';
@@ -10,41 +13,51 @@ import {
   logActivity,
   createNotification,
   updatePlacementReadiness,
+  readinessScore,
 } from '../services/recommendation.service.js';
 import { Job } from '../models/Job.js';
 import { z } from 'zod';
-import { assertAllowedExtension, assertFileSignature } from '../utils/fileValidation.js';
+import { assertAllowedExtension, assertFileSignature, sanitizeFileName } from '../utils/fileValidation.js';
+import { objectIdSchema } from '../middleware/validate.js';
 
 export const generateResumeSchema = z.object({
-  jobId: z.string().min(1),
+  jobId: objectIdSchema,
 });
 
 export async function uploadResume(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {
     if (!req.file) throw new AppError('No file uploaded', 400);
 
-    assertAllowedExtension(req.file.originalname, ['pdf', 'docx']);
+    const isPdf = req.file.mimetype === 'application/pdf';
+    assertAllowedExtension(req.file.originalname, [isPdf ? 'pdf' : 'docx']);
     assertFileSignature(req.file.buffer, req.file.mimetype);
 
     const userId = req.user!.userId;
+    const rawText = isPdf
+      ? await extractTextFromPdf(req.file.buffer).catch(() => { throw new AppError('Could not read this PDF', 400); })
+      : extractTextFromDocx(req.file.buffer);
+    if (!rawText) throw new AppError('No readable text found. Please upload a text-based resume.', 400);
+
     const { url, publicId } = await uploadToCloudinary(req.file.buffer, 'resumes');
-
-    let rawText = '';
-    if (req.file.mimetype === 'application/pdf') {
-      rawText = await extractTextFromPdf(req.file.buffer);
-    }
-
-    await Resume.updateMany({ userId, isActive: true }, { isActive: false });
-
     const resume = await Resume.create({
       userId,
-      fileName: req.file.originalname,
+      fileName: sanitizeFileName(req.file.originalname),
       fileUrl: url,
       publicId,
       rawText,
     });
 
-    await Profile.findOneAndUpdate({ userId }, { resumeUrl: url, resumePublicId: publicId });
+    await Resume.updateMany({ userId, isActive: true, _id: trusted({ $lt: resume._id }) }, { isActive: false });
+    const profile = await Profile.findOneAndUpdate(
+      { userId }, { resumeUrl: url, resumePublicId: publicId, atsScore: 0 }, { new: true }
+    );
+    if (profile) {
+      await Profile.updateOne(
+        { userId, resumePublicId: publicId, atsScore: 0, updatedAt: profile.updatedAt },
+        { placementReadinessScore: readinessScore(profile) }
+      );
+    }
+    await invalidateUserCaches(userId);
 
     await logActivity(userId, 'upload', 'resume', resume._id.toString());
     res.status(201).json({ success: true, data: resume });
@@ -56,7 +69,7 @@ export async function uploadResume(req: Request, res: Response, next: NextFuncti
 export async function analyzeResumeHandler(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {
     const userId = req.user!.userId;
-    const resume = await Resume.findOne({ userId, isActive: true }).sort({ createdAt: -1 });
+    const resume = await Resume.findOne({ userId, isActive: true, generatedForJobId: null }).sort({ createdAt: -1 });
     if (!resume) throw new AppError('No resume found. Please upload first.', 404);
 
     if (!resume.rawText) {
@@ -65,6 +78,7 @@ export async function analyzeResumeHandler(req: Request, res: Response, next: Ne
 
     const analysis = await analyzeResume(userId, resume.rawText);
     resume.analysis = analysis;
+    resume.analyzedAt = new Date();
     await resume.save();
 
     // Merge extracted skills into profile (dedup, preserve existing)
@@ -120,9 +134,29 @@ export async function analyzeResumeHandler(req: Request, res: Response, next: Ne
 
 export async function getResumeReport(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {
-    const resume = await Resume.findOne({ userId: req.user!.userId, isActive: true }).sort({ createdAt: -1 });
+    const userId = req.user!.userId;
+    const resume = await Resume.findOne({ userId, isActive: true, generatedForJobId: null })
+      .sort({ createdAt: -1, _id: -1 }).lean();
     if (!resume) throw new AppError('No resume found', 404);
-    res.json({ success: true, data: resume });
+
+    const analyzed = resume.analyzedAt || resume.analysis?.summary || resume.analysis?.atsScore;
+    const previous = analyzed ? await Resume.findOne({
+      userId,
+      generatedForJobId: null,
+      _id: trusted({ $lt: resume._id }),
+      $or: [
+        { analyzedAt: trusted({ $type: 'date' }) },
+        { 'analysis.atsScore': trusted({ $gt: 0 }) },
+        { 'analysis.summary': trusted({ $gt: '' }) },
+      ],
+    }).sort({ createdAt: -1, _id: -1 }).select('fileName analysis.atsScore analysis.missingKeywords').lean() : null;
+
+    const previousAnalysis = previous ? {
+      fileName: previous.fileName,
+      atsScore: previous.analysis.atsScore,
+      missingKeywords: previous.analysis.missingKeywords ?? [],
+    } : undefined;
+    res.json({ success: true, data: { ...resume, previousAnalysis } });
   } catch (error) {
     next(error);
   }
@@ -134,7 +168,7 @@ export async function generateResumeHandler(req: Request, res: Response, next: N
     const { jobId } = req.body;
 
     const [resume, job] = await Promise.all([
-      Resume.findOne({ userId, isActive: true }).sort({ createdAt: -1 }),
+      Resume.findOne({ userId, isActive: true, generatedForJobId: null }).sort({ createdAt: -1 }),
       Job.findById(jobId),
     ]);
 
@@ -148,7 +182,9 @@ export async function generateResumeHandler(req: Request, res: Response, next: N
 
     const newResume = await Resume.create({
       userId,
-      fileName: `resume-${job.company}-${job.title}.txt`,
+      fileName: sanitizeFileName(
+        `resume-${job.company.replace(/[/\\]/g, '_')}-${job.title.replace(/[/\\]/g, '_')}.txt`
+      ),
       fileUrl: url,
       publicId,
       rawText: generated.content,

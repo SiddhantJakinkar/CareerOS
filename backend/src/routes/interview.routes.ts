@@ -20,15 +20,19 @@ import {
   startLiveSchema,
   liveTurnSchema,
 } from '../controllers/liveInterview.controller.js';
-import { validate } from '../middleware/validate.js';
+import { z } from 'zod';
+import { validate, objectIdParamSchema } from '../middleware/validate.js';
 import { authenticate } from '../middleware/auth.js';
-import { aiLimiter, uploadLimiter } from '../middleware/rateLimiter.js';
+import { aiLimiter, uploadLimiter, limitAttachedAudio } from '../middleware/rateLimiter.js';
 import { uploadVideo } from '../middleware/upload.js';
 import { uploadAudio } from '../middleware/upload.js';
 
 const router = Router();
+const inviteTokenSchema = z.object({
+  token: z.string().regex(/^[a-f0-9]{16,128}$/, 'Invalid invite token'),
+});
 
-router.get('/invites/public/:token', getInterviewInvitePublic);
+router.get('/invites/public/:token', validate(inviteTokenSchema, 'params'), getInterviewInvitePublic);
 
 router.use(authenticate);
 
@@ -50,13 +54,13 @@ router.get('/invites', listMyInvites);
 router.post('/live/start', aiLimiter, validate(startLiveSchema), startLive);
 router.post(
   '/live/turn',
-  uploadLimiter,
   aiLimiter,
   uploadAudio.single('audio'),
+  limitAttachedAudio,
   validate(liveTurnSchema),
   liveTurn
 );
 
-router.get('/report/:id', getInterviewReport);
+router.get('/report/:id', validate(objectIdParamSchema('id'), 'params'), getInterviewReport);
 
 export default router;

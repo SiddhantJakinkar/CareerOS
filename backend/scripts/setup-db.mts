@@ -79,9 +79,10 @@ async function main(): Promise<void> {
     }))
   );
 
+  const redactedUri = targetUri.replace(/\/\/([^:@]+):([^@]+)@/, '//***:***@');
   console.log('\nDatabase ready in MongoDB Compass:');
   console.log(`  Database name: ${TARGET_DB}`);
-  console.log(`  Connection URI: ${targetUri}`);
+  console.log(`  Connection URI: ${redactedUri}`);
   console.log('\nCollections:');
   for (const { name, count } of summary.sort((a, b) => a.name.localeCompare(b.name))) {
     console.log(`  ${name}: ${count}`);

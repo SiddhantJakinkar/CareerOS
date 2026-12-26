@@ -1,7 +1,8 @@
+import { trusted } from 'mongoose';
 import { Job, IJob } from '../models/Job.js';
 import { Profile, type IProfile } from '../models/Profile.js';
-import { calculateJobMatch, MatchScoreBreakdown } from './recommendation.service.js';
-import { sanitizeMongoQuery } from '../utils/sanitize.js';
+import { rankedJobs, MatchScoreBreakdown, syncRecommendationScores } from './recommendation.service.js';
+import { escapeRegex, sanitizeMongoQuery } from '../utils/sanitize.js';
 import {
   fetchJobsFromNetwork,
   getJobSyncStatus,
@@ -64,12 +65,12 @@ async function runJobQuery(
 
   if (filters.search) {
     const sanitized = sanitizeMongoQuery(filters.search);
-    query.$text = { $search: sanitized };
+    query.$text = trusted({ $search: sanitized });
   }
   // CareerOS is India-only — always restrict to Indian locations
   applyIndiaOnlyLocation(query, filters.location || 'India');
   if (filters.experience) {
-    query.experience = { $regex: sanitizeMongoQuery(filters.experience), $options: 'i' };
+    query.experience = new RegExp(escapeRegex(sanitizeMongoQuery(filters.experience)), 'i');
   }
   if (filters.jobType) {
     const jobTypePatterns: Record<string, RegExp> = {
@@ -79,11 +80,11 @@ async function runJobQuery(
       contract: /contract(or)?/i,
     };
     const pattern = jobTypePatterns[filters.jobType];
-    query.jobType = pattern ? { $regex: pattern } : filters.jobType;
+    query.jobType = pattern ?? filters.jobType;
   }
   if (filters.workMode) query.workMode = filters.workMode;
   if (filters.remote) query.workMode = 'remote';
-  if (filters.salaryMin) query.salaryMin = { $gte: filters.salaryMin };
+  if (filters.salaryMin) query.salaryMin = trusted({ $gte: filters.salaryMin });
 
   let [jobs, total] = await Promise.all([
     Job.find(query).sort({ postedAt: -1 }).skip(skip).limit(limit).lean(),
@@ -91,13 +92,13 @@ async function runJobQuery(
   ]);
 
   if (filters.search && total === 0) {
-    const sanitized = sanitizeMongoQuery(filters.search);
+    const sanitized = escapeRegex(sanitizeMongoQuery(filters.search));
     const regexQuery: Record<string, unknown> = {
       ...query,
       $or: [
-        { title: { $regex: sanitized, $options: 'i' } },
-        { company: { $regex: sanitized, $options: 'i' } },
-        { description: { $regex: sanitized, $options: 'i' } },
+        { title: new RegExp(sanitized, 'i') },
+        { company: new RegExp(sanitized, 'i') },
+        { description: new RegExp(sanitized, 'i') },
       ],
     };
     delete regexQuery.$text;
@@ -105,27 +106,6 @@ async function runJobQuery(
     [jobs, total] = await Promise.all([
       Job.find(regexQuery).sort({ postedAt: -1 }).skip(skip).limit(limit).lean(),
       Job.countDocuments(regexQuery),
-    ]);
-  }
-
-  // After live fetch, show newest online jobs when filters match nothing
-  if (total === 0) {
-    const fallbackQuery: Record<string, unknown> = {};
-    applyIndiaOnlyLocation(fallbackQuery, filters.location || 'India');
-    if (filters.workMode) fallbackQuery.workMode = filters.workMode;
-    if (filters.jobType) {
-      const jobTypePatterns: Record<string, RegExp> = {
-        internship: /intern(ship)?/i,
-        'full-time': /full[- ]?time|fulltime/i,
-        'part-time': /part[- ]?time|parttime/i,
-        contract: /contract(or)?/i,
-      };
-      const pattern = jobTypePatterns[filters.jobType];
-      fallbackQuery.jobType = pattern ? { $regex: pattern } : filters.jobType;
-    }
-    [jobs, total] = await Promise.all([
-      Job.find(fallbackQuery).sort({ postedAt: -1 }).skip(skip).limit(limit).lean(),
-      Job.countDocuments(fallbackQuery),
     ]);
   }
 
@@ -149,7 +129,7 @@ export async function searchJobs(filters: JobSearchFilters): Promise<JobSearchRe
 
   const resolvedLocation = resolveSearchLocation(filters, profile);
 
-  if (filters.live === true) {
+  if (filters.live === true && filters.userId) {
     const networkOptions: NetworkFetchOptions = {
       search: filters.search,
       location: resolvedLocation,
@@ -168,32 +148,12 @@ export async function searchJobs(filters: JobSearchFilters): Promise<JobSearchRe
   return { jobs, total, fetchedFromNetwork };
 }
 
-export async function getRecommendedJobs(userId: string, limit = 10): Promise<JobWithMatch[]> {
-  const profile = await Profile.findOne({ userId });
+export async function getRecommendedJobs(userId: string, limit = 10, currentProfile?: IProfile): Promise<JobWithMatch[]> {
+  const profile = currentProfile ?? await Profile.findOne({ userId });
   if (!profile) return [];
 
-  const indiaQuery = buildIndiaLocationMongoQuery('India');
-  const jobs = await Job.find(indiaQuery).sort({ postedAt: -1 }).limit(100).lean();
-
-  const scored = jobs.map((job) => {
-    const matchScore = calculateJobMatch(
-      profile,
-      job.skills ?? [],
-      job.title,
-      job.location,
-      job.jobType,
-      job.workMode
-    );
-    return { ...job, matchScore };
-  });
-
-  scored.sort((a, b) => (b.matchScore?.totalScore ?? 0) - (a.matchScore?.totalScore ?? 0));
-
-  const topScore = scored[0]?.matchScore?.totalScore ?? 0;
-  if (topScore > 0) {
-    profile.jobMatchScore = topScore;
-    await profile.save();
-  }
+  const scored = await rankedJobs(profile);
+  await syncRecommendationScores(profile, scored);
 
   return scored.slice(0, limit) as unknown as JobWithMatch[];
 }

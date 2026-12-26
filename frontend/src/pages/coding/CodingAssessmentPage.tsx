@@ -1,5 +1,5 @@
-import { useState, useEffect, useMemo } from 'react';
-import { useParams, useNavigate } from 'react-router-dom';
+import { useState, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
+import { Link, useParams, useNavigate } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { motion } from 'framer-motion';
 import { toast } from 'sonner';
@@ -21,6 +21,8 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Progress } from '@/components/ui/progress';
+import { PageHeading } from '@/components/ui/page-heading';
+import { ErrorState } from '@/components/ui/empty-state';
 import { PageSkeleton } from '@/components/ui/skeleton';
 import { CircularProgress } from '@/components/ui/motion';
 import {
@@ -58,20 +60,41 @@ function categoryStyle(category: string) {
 }
 
 export default function CodingAssessmentPage() {
+  const { id } = useParams();
+  return <Assessment key={id ?? 'hub'} id={id} />;
+}
+
+function Assessment({ id }: { id?: string }) {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
-  const { id } = useParams();
   const [categoryFilter, setCategoryFilter] = useState<string | null>(null);
   const [answers, setAnswers] = useState<Record<string, string>>({});
   const [timeLeft, setTimeLeft] = useState(0);
   const [started, setStarted] = useState(false);
-  const [startTime, setStartTime] = useState(Date.now());
+  const [startTime, setStartTime] = useState(0);
   const [currentQ, setCurrentQ] = useState(0);
   const [submitResult, setSubmitResult] = useState<SubmitResult | null>(null);
 
   const pageTitle = getAssessmentPageTitle();
+  const question = useRef<HTMLHeadingElement>(null);
+  const result = useRef<HTMLHeadingElement>(null);
 
-  const { data: hub, isLoading } = useQuery({
+  useLayoutEffect(() => {
+    if (!started) return;
+    const heading = submitResult ? result.current : question.current;
+    if (!heading) return;
+    heading.focus({ preventScroll: true });
+    if (submitResult) {
+      window.scrollTo({ top: 0, behavior: 'instant' });
+    } else {
+      const bounds = heading.getBoundingClientRect();
+      if (bounds.top < 190 || bounds.bottom > window.innerHeight - 150) {
+        heading.scrollIntoView({ block: 'start', behavior: 'instant' });
+      }
+    }
+  }, [started, currentQ, submitResult]);
+
+  const { data: hub, isLoading, refetch: reloadHub } = useQuery({
     queryKey: ['assessment-hub'],
     queryFn: async () => (await codingApi.getHub()).data.data,
     enabled: !id,
@@ -79,7 +102,7 @@ export default function CodingAssessmentPage() {
     gcTime: HUB_STALE_MS * 2,
   });
 
-  const { data: test, isLoading: testLoading } = useQuery({
+  const { data: test, isLoading: testLoading, refetch: reloadTest } = useQuery({
     queryKey: ['coding-test', id],
     queryFn: async () => (await codingApi.getTest(id!)).data.data,
     enabled: !!id,
@@ -138,6 +161,9 @@ export default function CodingAssessmentPage() {
       }),
     onSuccess: (res) => {
       const data = res.data.data;
+      for (const key of ['profile', 'dashboard', 'reports', 'analytics', 'assessment-results', 'job', 'jobs-recommended']) {
+        queryClient.invalidateQueries({ queryKey: [key] });
+      }
       setSubmitResult({
         percentage: data.percentage,
         score: data.score,
@@ -157,31 +183,29 @@ export default function CodingAssessmentPage() {
           },
         };
       });
-      toast.success(`Score: ${data.percentage}%`);
     },
     onError: (e) => toast.error(getErrorMessage(e)),
   });
 
+  const { mutate: submit, isPending } = submitMutation;
   useEffect(() => {
-    if (!test || !started || submitResult) return;
-    setTimeLeft(test.duration * 60);
+    if (!test || !started || submitResult || isPending || submitMutation.isError) return;
+    const deadline = startTime + test.duration * 60000;
     const timer = setInterval(() => {
-      setTimeLeft((t) => {
-        if (t <= 1) {
-          clearInterval(timer);
-          submitMutation.mutate();
-          return 0;
-        }
-        return t - 1;
-      });
+      const seconds = Math.max(0, Math.ceil((deadline - Date.now()) / 1000));
+      setTimeLeft(seconds);
+      if (seconds === 0) {
+        clearInterval(timer);
+        submit();
+      }
     }, 1000);
     return () => clearInterval(timer);
-  }, [test, started, submitResult]);
+  }, [test, started, startTime, submitResult, isPending, submitMutation.isError, submit]);
 
   const meta = hub?.meta;
-  const tests = hub?.tests ?? [];
+  const tests = useMemo(() => hub?.tests ?? [], [hub]);
   const recommended = tests.find((t) => t._id === meta?.recommendedTestId);
-  const answeredCount = Object.keys(answers).length;
+  const answeredCount = Object.values(answers).filter(answer => answer.trim()).length;
   const progressPct = test?.questions?.length
     ? Math.round((answeredCount / test.questions.length) * 100)
     : 0;
@@ -193,34 +217,24 @@ export default function CodingAssessmentPage() {
 
   if (!id) {
     if (isLoading) return <PageSkeleton />;
+    if (!meta) return <ErrorState message="Couldn’t load your assessments." onRetry={() => reloadHub()} />;
 
     return (
-      <div className="space-y-8">
-        <div className="flex flex-wrap items-start justify-between gap-4">
-          <div>
-            <h1 className="text-3xl font-bold">{pageTitle}</h1>
-            <p className="mt-2 max-w-2xl text-text-muted">
-              {getAssessmentSubtitle(meta?.academicStream, meta?.targetRole)}
-            </p>
-          </div>
-          <Button
-            loading={generateMutation.isPending}
-            onClick={() => generateMutation.mutate()}
-          >
-            <Sparkles className="mr-2 h-4 w-4" />
-            Generate AI Assessment
-          </Button>
-        </div>
+      <div className="space-y-6">
+        <PageHeading title={pageTitle} description={getAssessmentSubtitle(meta.academicStream, meta.targetRole)}
+          actions={<Button loading={generateMutation.isPending} onClick={() => generateMutation.mutate()}>
+            <Sparkles size={17} /> Generate AI assessment
+          </Button>} />
 
-        <div className="grid gap-6 lg:grid-cols-3">
-          <Card className="lg:col-span-2 overflow-hidden border-primary/20">
-            <CardHeader className="border-b border-border bg-gradient-to-r from-primary/10 to-transparent">
-              <CardTitle className="flex items-center gap-2 text-lg">
-                <GraduationCap className="h-5 w-5 text-primary" />
+        <div className="grid gap-4 lg:grid-cols-3">
+          <Card className="lg:col-span-2">
+            <CardHeader>
+              <CardTitle className="flex items-center gap-2">
+                <GraduationCap className="size-5 text-primary" />
                 Your assessment profile
               </CardTitle>
             </CardHeader>
-            <CardContent className="grid gap-6 p-6 sm:grid-cols-2">
+            <CardContent className="grid gap-5 sm:grid-cols-2">
               <div>
                 <p className="text-xs font-medium uppercase text-text-muted">Academic stream</p>
                 <p className="mt-1 text-lg font-semibold">{meta?.streamLabel}</p>
@@ -233,9 +247,9 @@ export default function CodingAssessmentPage() {
               </div>
               <div>
                 <p className="text-xs font-medium uppercase text-text-muted">Target role</p>
-                <p className="mt-1 text-lg font-semibold">{meta?.targetRole}</p>
+                <p className="mt-1 text-lg font-semibold">{meta.targetRole || 'No role selected'}</p>
               </div>
-              <div className="sm:col-span-2">
+              {meta.focusAreas.length > 0 && <div className="sm:col-span-2">
                 <p className="mb-2 text-xs font-medium uppercase text-text-muted">Focus areas</p>
                 <div className="flex flex-wrap gap-2">
                   {meta?.focusAreas.map((area) => (
@@ -244,7 +258,7 @@ export default function CodingAssessmentPage() {
                     </Badge>
                   ))}
                 </div>
-              </div>
+              </div>}
               {meta?.recentWeakAreas && meta.recentWeakAreas.length > 0 && (
                 <div className="sm:col-span-2 rounded-xl border border-warning/30 bg-warning/5 p-4">
                   <p className="text-sm font-medium text-warning">Practice more on</p>
@@ -270,11 +284,8 @@ export default function CodingAssessmentPage() {
         </div>
 
         {recommended && (
-          <Card
-            className="cursor-pointer border-primary/40 bg-primary/5 transition-colors hover:border-primary"
-            onClick={() => navigate(`/coding/${recommended._id}`)}
-          >
-            <CardContent className="flex flex-wrap items-center justify-between gap-4 p-6">
+          <Card className="relative border-primary/40 bg-primary/5 transition-colors hover:border-primary">
+            <CardContent className="flex flex-wrap items-center justify-between gap-4">
               <div>
                 <Badge className="mb-2">Recommended for you</Badge>
                 <h2 className="text-xl font-bold">{recommended.title}</h2>
@@ -287,9 +298,10 @@ export default function CodingAssessmentPage() {
                   <span>{questionCount(recommended)} questions</span>
                 </div>
               </div>
-              <Button>
-                Start now
-                <ChevronRight className="ml-1 h-4 w-4" />
+              <Button asChild>
+                <Link to={'/coding/' + recommended._id} className="after:absolute after:inset-0">
+                  Review test <ChevronRight size={16} />
+                </Link>
               </Button>
             </CardContent>
           </Card>
@@ -300,6 +312,7 @@ export default function CodingAssessmentPage() {
             <span className="text-sm font-medium text-text-muted">Filter:</span>
             <Button
               size="sm"
+              aria-pressed={categoryFilter === null}
               variant={categoryFilter === null ? 'default' : 'secondary'}
               onClick={() => setCategoryFilter(null)}
             >
@@ -309,6 +322,7 @@ export default function CodingAssessmentPage() {
               <Button
                 key={cat.id}
                 size="sm"
+                aria-pressed={categoryFilter === cat.id}
                 variant={categoryFilter === cat.id ? 'default' : 'secondary'}
                 onClick={() => setCategoryFilter(cat.id)}
               >
@@ -319,13 +333,12 @@ export default function CodingAssessmentPage() {
 
           <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
             {filteredTests.map((t) => (
-              <Card
-                key={t._id}
-                className="cursor-pointer transition-all hover:-translate-y-0.5 hover:border-primary/50"
-                onClick={() => navigate(`/coding/${t._id}`)}
+              <Link
+                key={t._id} to={'/coding/' + t._id}
+                className="glass-card p-4 transition-all hover:-translate-y-0.5 hover:border-primary/50 sm:p-6"
               >
                 <CardHeader>
-                  <div className="flex items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
                     <Badge className={categoryStyle(t.category)}>{t.category.toUpperCase()}</Badge>
                     {t.isPersonalized && <Badge variant="secondary">AI Generated</Badge>}
                   </div>
@@ -333,7 +346,7 @@ export default function CodingAssessmentPage() {
                 </CardHeader>
                 <CardContent>
                   <p className="line-clamp-2 text-sm text-text-muted">{t.description}</p>
-                  <div className="mt-4 flex items-center gap-4 text-sm text-text-muted">
+                  <div className="mt-4 flex flex-wrap items-center gap-4 text-sm text-text-muted">
                     <span className="flex items-center gap-1">
                       <Clock className="h-4 w-4" />
                       {t.duration} min
@@ -348,7 +361,7 @@ export default function CodingAssessmentPage() {
                     </span>
                   </div>
                 </CardContent>
-              </Card>
+              </Link>
             ))}
           </div>
 
@@ -364,9 +377,13 @@ export default function CodingAssessmentPage() {
     );
   }
 
-  if (testLoading || !test) return <PageSkeleton />;
+  if (testLoading) return <PageSkeleton />;
+  if (!test?.questions?.length) return <div>
+    <Button variant="ghost" onClick={goToHub}><ArrowLeft size={16} /> All assessments</Button>
+    <ErrorState message="This assessment isn’t available right now." onRetry={() => reloadTest()} />
+  </div>;
 
-  const questions = test.questions ?? [];
+  const questions = test.questions;
 
   if (submitResult) {
     return (
@@ -374,10 +391,10 @@ export default function CodingAssessmentPage() {
         <Card className="border-success/30 bg-success/5">
           <CardContent className="py-10 text-center">
             <Trophy className="mx-auto h-12 w-12 text-success" />
-            <h1 className="mt-4 text-2xl font-bold">Assessment Complete</h1>
+            <h1 ref={result} tabIndex={-1} className="mt-4 text-2xl font-bold outline-none">Assessment Complete</h1>
             <CircularProgress value={submitResult.percentage} size={110} className="mx-auto mt-6" />
             <p className="mt-2 text-lg font-semibold text-primary">
-              {submitResult.score} / {submitResult.maxScore} points ({submitResult.percentage}%)
+              {submitResult.score} / {submitResult.maxScore} points
             </p>
           </CardContent>
         </Card>
@@ -397,33 +414,32 @@ export default function CodingAssessmentPage() {
                     <span>{topic}</span>
                     <span>{stats.percentage}%</span>
                   </div>
-                  <Progress value={stats.percentage} className="h-2" />
+                  <Progress aria-label={topic} value={stats.percentage} className="h-2" />
                 </div>
               ))}
             </CardContent>
           </Card>
         )}
 
-        {submitResult.weakAreas.length > 0 && (
+        {(submitResult.weakAreas.length > 0 || submitResult.recommendations.length > 0) && (
           <Card>
             <CardHeader>
               <CardTitle className="text-base">Areas to improve</CardTitle>
             </CardHeader>
             <CardContent>
-              <ul className="space-y-2 text-sm text-text-secondary">
-                {submitResult.recommendations.map((r, i) => (
-                  <li key={i}>→ {r}</li>
-                ))}
-              </ul>
+              {submitResult.weakAreas.length > 0 && <p className="font-semibold">{submitResult.weakAreas.join(', ')}</p>}
+              {submitResult.recommendations.length > 0 && <ul className="mt-3 list-disc space-y-2 pl-5 text-sm text-text-secondary">
+                {submitResult.recommendations.map((r, i) => <li key={i}>{r}</li>)}
+              </ul>}
             </CardContent>
           </Card>
         )}
 
-        <div className="flex gap-3">
-          <Button variant="secondary" className="flex-1" onClick={goToHub}>
+        <div className="flex flex-col gap-3 sm:flex-row">
+          <Button variant="secondary" className="sm:flex-1" onClick={goToHub}>
             Back to assessments
           </Button>
-          <Button className="flex-1" onClick={() => generateMutation.mutate()} loading={generateMutation.isPending}>
+          <Button className="sm:flex-1" onClick={() => generateMutation.mutate()} loading={generateMutation.isPending}>
             <Sparkles className="mr-2 h-4 w-4" />
             New personalized test
           </Button>
@@ -442,14 +458,16 @@ export default function CodingAssessmentPage() {
         <Card>
           <CardHeader>
             <div className="flex flex-wrap gap-2">
-              <Badge className={categoryStyle(test.category)}>{test.category}</Badge>
-              {test.isPersonalized && <Badge variant="secondary">AI Personalized</Badge>}
+              {test.category !== 'personalized' && <Badge className={categoryStyle(test.category)}>{test.category.toUpperCase()}</Badge>}
+              {(test.isPersonalized || test.category === 'personalized') && <Badge variant="secondary" className="gap-1">
+                <Sparkles size={13} /> Personalized assessment
+              </Badge>}
             </div>
-            <CardTitle className="mt-3 text-2xl">{test.title}</CardTitle>
+            <h1 className="mt-3 text-2xl font-bold">{test.title}</h1>
           </CardHeader>
           <CardContent className="space-y-5">
             <p className="text-text-secondary">{test.description}</p>
-            <div className="grid grid-cols-3 gap-3 rounded-xl bg-surface-hover p-4 text-center text-sm">
+            <div className="grid grid-cols-3 gap-2 rounded-xl bg-surface-hover px-2 py-4 text-center text-xs sm:text-sm">
               <div>
                 <p className="font-bold text-primary">{test.duration}</p>
                 <p className="text-text-muted">minutes</p>
@@ -463,15 +481,16 @@ export default function CodingAssessmentPage() {
                 <p className="text-text-muted">points</p>
               </div>
             </div>
-            <ul className="space-y-2 text-sm text-text-secondary">
-              <li>• Answer all questions before the timer ends</li>
-              <li>• Use the question navigator to jump between items</li>
-              <li>• You will get topic-wise feedback after submission</li>
+            <ul className="list-disc space-y-2 pl-5 text-sm leading-relaxed text-text-secondary marker:text-primary">
+              <li>Use the numbered buttons to revisit a question.</li>
+              <li>Your answers are submitted when time runs out.</li>
+              <li>Review your score and feedback after submission.</li>
             </ul>
             <Button
               className="w-full"
               size="lg"
               onClick={() => {
+                setTimeLeft(test.duration * 60);
                 setStartTime(Date.now());
                 setStarted(true);
               }}
@@ -490,40 +509,42 @@ export default function CodingAssessmentPage() {
 
   return (
     <div className="space-y-4">
-      <div className="sticky top-0 z-10 rounded-xl border border-border bg-background/95 p-4 backdrop-blur">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h1 className="font-bold">{test.title}</h1>
-            <p className="text-sm text-text-muted">
-              Question {currentQ + 1} of {questions.length}
-            </p>
+      <div className="sticky top-[72px] z-10 rounded-2xl border border-border bg-surface/95 px-4 py-3 backdrop-blur">
+        <div className="flex items-center justify-between gap-2">
+          <div className="min-w-0">
+            <h1 className="truncate text-base! font-bold sm:text-lg!" title={test.title}>{test.title}</h1>
+            <span className="text-sm text-text-muted">Question {currentQ + 1} of {questions.length}</span>
           </div>
-          <Badge variant={timeLeft < 60 ? 'error' : 'default'} className="text-base">
-            <Clock className="mr-1 h-4 w-4" />
-            {mins}:{secs.toString().padStart(2, '0')}
+          <Badge variant={timeLeft < 60 ? 'error' : 'default'} className="shrink-0 text-base tabular-nums">
+            <Clock className="mr-1 size-4" />
+            <span className="sr-only">Time left </span>{mins}:{secs.toString().padStart(2, '0')}
           </Badge>
         </div>
-        <Progress value={progressPct} className="mt-3 h-2" />
-        <p className="mt-1 text-xs text-text-muted">{answeredCount} of {questions.length} answered</p>
+        <div className="mt-2 flex items-center gap-3">
+          <Progress aria-label="Assessment progress" value={progressPct} className="flex-1" />
+          <span className="text-xs text-text-muted">{answeredCount} of {questions.length} answered</span>
+        </div>
       </div>
 
       <div className="grid gap-6 lg:grid-cols-4">
         <Card className="h-fit lg:col-span-1">
           <CardHeader className="pb-2">
-            <CardTitle className="text-sm">Navigator</CardTitle>
+            <CardTitle className="text-sm">Jump to question</CardTitle>
           </CardHeader>
           <CardContent>
-            <div className="grid grid-cols-5 gap-2">
+            <div className="flex flex-wrap gap-2">
               {questions.map((item, idx) => (
                 <button
                   key={item.id}
                   type="button"
+                  aria-label={'Question ' + (idx + 1) + (answers[item.id]?.trim() ? ' answered' : ' unanswered')}
+                  aria-current={idx === currentQ ? 'step' : undefined}
                   onClick={() => setCurrentQ(idx)}
-                  className={`flex h-9 w-9 items-center justify-center rounded-lg text-xs font-medium transition-colors ${
+                  className={`flex size-10 scroll-mt-28 items-center justify-center rounded-lg text-sm font-medium transition-colors ${
                     currentQ === idx
-                      ? 'bg-primary text-white'
-                      : answers[item.id]
-                        ? 'bg-success/20 text-success'
+                      ? 'bg-action text-white'
+                      : answers[item.id]?.trim()
+                        ? 'bg-success/10 text-success'
                         : 'bg-surface-hover text-text-muted hover:bg-surface'
                   }`}
                 >
@@ -538,16 +559,17 @@ export default function CodingAssessmentPage() {
           <Card>
             <CardHeader>
               <div className="flex flex-wrap items-center gap-2">
-                <Badge>Q{currentQ + 1}</Badge>
                 <Badge variant="secondary">{q.difficulty}</Badge>
                 <Badge variant="secondary">{q.topic}</Badge>
                 <Badge variant="secondary">{q.points} pts</Badge>
               </div>
-              <CardTitle className="mt-3 text-lg leading-relaxed">{q.question}</CardTitle>
+              <CardTitle ref={question} id="question-title" tabIndex={-1} className="mt-2 scroll-mt-44 text-lg leading-relaxed outline-none">
+                <span className="sr-only">Question {currentQ + 1} of {questions.length}. </span>{q.question}
+              </CardTitle>
             </CardHeader>
             <CardContent>
-              {q.options ? (
-                <div className="space-y-2">
+              {q.options?.length ? (
+                <div role="radiogroup" aria-labelledby="question-title" className="space-y-2">
                   {q.options.map((opt) => (
                     <label
                       key={opt}
@@ -563,7 +585,7 @@ export default function CodingAssessmentPage() {
                         value={opt}
                         checked={answers[q.id] === opt}
                         onChange={() => setAnswers((a) => ({ ...a, [q.id]: opt }))}
-                        className="accent-primary"
+                        className="size-4 shrink-0 scroll-mt-32 accent-action"
                       />
                       <span className="text-sm">{opt}</span>
                     </label>
@@ -571,8 +593,8 @@ export default function CodingAssessmentPage() {
                 </div>
               ) : (
                 <textarea
-                  className="min-h-[140px] w-full rounded-xl border border-border bg-surface p-4 text-sm"
-                  placeholder="Type your answer..."
+                  className="min-h-[140px] w-full scroll-mt-32 rounded-xl border border-border bg-surface p-4 text-sm"
+                  aria-label="Your answer" aria-describedby="question-title" placeholder="Type your answer…"
                   value={answers[q.id] ?? ''}
                   onChange={(e) => setAnswers((a) => ({ ...a, [q.id]: e.target.value }))}
                 />
@@ -580,6 +602,9 @@ export default function CodingAssessmentPage() {
             </CardContent>
           </Card>
 
+          {submitMutation.isError && <p role="alert" className="rounded-xl bg-error/10 p-4 text-sm text-error">
+            Your answers are still on this page. Try submitting again.
+          </p>}
           <div className="flex flex-wrap gap-3">
             <Button
               variant="secondary"
@@ -596,7 +621,7 @@ export default function CodingAssessmentPage() {
               Next
             </Button>
             <Button
-              className="ml-auto"
+              className="w-full px-4 sm:ml-auto sm:w-auto"
               size="lg"
               onClick={() => submitMutation.mutate()}
               loading={submitMutation.isPending}

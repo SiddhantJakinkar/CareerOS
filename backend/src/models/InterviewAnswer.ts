@@ -20,7 +20,7 @@ export interface IInterviewAnswer extends Document {
   createdAt: Date;
 }
 
-const interviewAnswerSchema = new Schema<IInterviewAnswer>(
+export const interviewAnswerSchema = new Schema<IInterviewAnswer>(
   {
     interviewId: { type: Schema.Types.ObjectId, ref: 'Interview', required: true, index: true },
     userId: { type: Schema.Types.ObjectId, ref: 'User', required: true },

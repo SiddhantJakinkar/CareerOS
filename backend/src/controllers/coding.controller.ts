@@ -1,3 +1,4 @@
+import { trusted } from 'mongoose';
 import { z } from 'zod';
 import { Request, Response, NextFunction } from 'express';
 import { CodingTest } from '../models/CodingTest.js';
@@ -18,20 +19,20 @@ import {
 import { ASSESSMENT_SEED_TESTS } from '../data/assessmentSeedTests.js';
 import { invalidateAssessmentCatalog, cacheDel, CacheKey } from '../utils/cache.js';
 
-export const startTestSchema = z.object({
-  testId: z.string().min(1),
-});
-
 export const submitTestSchema = z.object({
-  testId: z.string().min(1),
-  answers: z.array(
-    z.object({
-      questionId: z.string(),
-      answer: z.string(),
-      timeSpent: z.number().default(0),
-    })
-  ),
-  timeTaken: z.number().default(0),
+  testId: z.string().regex(/^[0-9a-fA-F]{24}$/, 'Invalid testId'),
+  answers: z
+    .array(
+      z.object({
+        questionId: z.string().min(1).max(64),
+        answer: z.string().max(2000),
+        timeSpent: z.number().min(0).max(36000).default(0),
+      })
+    )
+    .max(100)
+    .refine((answers) => new Set(answers.map((a) => a.questionId)).size === answers.length,
+      'Each question can only be answered once'),
+  timeTaken: z.number().min(0).max(36000).default(0),
 });
 
 const SEED_TESTS = ASSESSMENT_SEED_TESTS;
@@ -43,18 +44,13 @@ export async function seedAssessmentTestsIfNeeded(): Promise<void> {
 
   for (const test of SEED_TESTS) {
     await CodingTest.findOneAndUpdate(
-      { title: test.title, isPersonalized: { $ne: true } },
+      { title: test.title, isPersonalized: trusted({ $ne: true }) },
       { ...test, isActive: true },
       { upsert: true }
     );
   }
   await invalidateAssessmentCatalog();
   assessmentTestsSeeded = true;
-}
-
-/** @deprecated Use seedAssessmentTestsIfNeeded — kept for compatibility */
-export async function seedTests(): Promise<void> {
-  await seedAssessmentTestsIfNeeded();
 }
 
 export async function getTests(req: Request, res: Response, next: NextFunction): Promise<void> {
@@ -116,13 +112,13 @@ export async function submitTest(req: Request, res: Response, next: NextFunction
     if (!test) throw new AppError('Test not found', 404);
     assertUserCanAccessTest(test, userId);
 
-    const topicAnalysis: Record<string, { correct: number; total: number; percentage: number }> = {};
+    const topicAnalysis: Record<string, { correct: number; total: number; percentage: number }> = Object.create(null);
     const answerSubmissions = [];
     let score = 0;
 
     for (const submission of answers) {
       const question = test.questions.find((q) => q.id === submission.questionId);
-      if (!question) continue;
+      if (!question) throw new AppError('Unknown question', 400);
 
       const isCorrect =
         submission.answer.trim().toLowerCase() === question.correctAnswer.trim().toLowerCase();

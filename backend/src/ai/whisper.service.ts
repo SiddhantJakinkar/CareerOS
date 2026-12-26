@@ -13,7 +13,11 @@ export async function transcribeAudio(audioBuffer: Buffer, mimeType: string): Pr
 
   const formData = new FormData();
   const blob = new Blob([audioBuffer], { type: mimeType });
-  formData.append('file', blob, 'audio.webm');
+  const extensions: Record<string, string> = {
+    'audio/mpeg': 'mp3', 'audio/mp4': 'mp4', 'video/mp4': 'mp4',
+    'audio/wav': 'wav', 'audio/ogg': 'ogg', 'video/quicktime': 'mov', 'video/mpeg': 'mpeg',
+  };
+  formData.append('file', blob, 'audio.' + (extensions[mimeType.split(';')[0]] ?? 'webm'));
   formData.append('model', 'whisper-1');
   formData.append('language', 'en');
 
@@ -24,18 +28,27 @@ export async function transcribeAudio(audioBuffer: Buffer, mimeType: string): Pr
         Authorization: `Bearer ${env.WHISPER_API_KEY}`,
       },
       body: formData,
+      signal: AbortSignal.timeout(30000),
     });
 
     if (!response.ok) {
-      logger.error('Whisper API error', { status: response.status });
-      throw new AppError('Failed to transcribe audio.', 500);
+      const body = await response.json().catch(() => null) as { error?: { code?: string; type?: string } } | null;
+      const quota = [body?.error?.code, body?.error?.type].includes('insufficient_quota');
+      logger.warn('Transcription rejected', { status: response.status, quota });
+      if (response.status === 429) {
+        throw new AppError(quota
+          ? 'Transcription quota exhausted. Type your answer to continue.'
+          : 'Transcription is busy. Try again shortly or type your answer.', 429);
+      }
+      throw new AppError('Audio transcription failed. Try another recording or type your answer.', 502);
     }
 
     const data = (await response.json()) as WhisperResponse;
+    if (!data.text?.trim()) throw new AppError('No speech detected. Try again or type your answer.', 422);
     return data.text.trim();
   } catch (error) {
     if (error instanceof AppError) throw error;
-    logger.error('Whisper transcription failed', { error });
-    throw new AppError('Failed to transcribe audio.', 500);
+    logger.warn('Could not reach transcription service');
+    throw new AppError('Transcription unavailable. Type your answer to continue.', 503);
   }
 }

@@ -9,6 +9,7 @@ import { initSentry } from './config/sentry.js';
 import { env, getAllowedOrigins } from './config/env.js';
 import routes from './routes/index.js';
 import { errorHandler, notFoundHandler } from './middleware/errorHandler.js';
+import { optionalAuthenticate } from './middleware/auth.js';
 import { generalLimiter } from './middleware/rateLimiter.js';
 import { startScheduler } from './scheduler/index.js';
 import { seedAssessmentTestsIfNeeded } from './controllers/coding.controller.js';
@@ -17,6 +18,7 @@ import { logger } from './utils/logger.js';
 initSentry();
 
 const app = express();
+app.set('trust proxy', 1);
 
 const allowedOrigins = getAllowedOrigins();
 
@@ -41,8 +43,8 @@ app.use(
 app.use(
   cors({
     origin(origin, callback) {
-      if (!origin || allowedOrigins.includes(origin)) {
-        callback(null, origin ?? allowedOrigins[0]);
+      if (origin && allowedOrigins.includes(origin)) {
+        callback(null, origin);
         return;
       }
       callback(null, false);
@@ -53,9 +55,9 @@ app.use(
 app.use(express.json({ limit: '10mb' }));
 app.use(express.urlencoded({ extended: true, limit: '10mb' }));
 app.use(cookieParser());
-app.use(generalLimiter);
+// Identify signed-in students before the shared middleware. Protected routes still enforce authentication.
+app.use(optionalAuthenticate, generalLimiter);
 
-app.use('/api/v1', routes);
 app.use('/api', routes);
 
 app.use(notFoundHandler);

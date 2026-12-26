@@ -1,0 +1,90 @@
+.resume-studio { container-type: inline-size }
+.resume-studio .cv-tabs { display: none }
+.cv-columns { display: grid; grid-template-columns: minmax(335px, .87fr) minmax(0, 1.13fr); gap: 24px; margin-top: 24px; align-items: start }
+.cv-stage {
+  position: sticky;
+  top: 88px;
+  max-height: calc(100dvh - 104px);
+  overflow: auto;
+  background: var(--color-surface-hover);
+  border-radius: 22px;
+  box-shadow: inset 0 0 0 1px var(--color-border);
+  padding: 0 22px 8px;
+}
+.cv-stylebar {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  margin-inline: -22px;
+  padding: 14px 18px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  background: var(--color-surface-hover);
+}
+.cv-stylebar > div:first-child { background: var(--color-surface); padding: 3px; border-radius: 24px }
+.cv-paper {
+  container-type: inline-size;
+  background: #fff;
+  color-scheme: light;
+  box-shadow: 0 3px 6px #0b23540a, 0 10px 24px #0e326216;
+  margin-bottom: 10px;
+}
+.cv-sheet {
+  background: white;
+  color: #293241;
+  font-size: 1.85cqi;
+  line-height: 1.48;
+  letter-spacing: 0;
+  overflow-wrap: anywhere;
+  min-height: 141.42cqi;
+  padding: 7.1%;
+}
+.cv-sheet header { border-bottom: .22em solid var(--cv-accent); padding-bottom: 1.2em; break-inside: avoid }
+.cv-sheet .cv-name { font-size: 2.4em; font-weight: 760; line-height: 1.13; letter-spacing: -.045em; color: var(--cv-accent) }
+.cv-role { font-size: 1.22em; margin-top: .3em; font-weight: 590 }
+.cv-contact { margin-top: .85em; white-space: pre-wrap }
+.cv-links { display: flex; flex-wrap: wrap; gap: .1em 1.3em; margin-top: .28em; color: var(--cv-accent) }
+.cv-links a { text-decoration: underline; text-underline-offset: .16em }
+.cv-sheet section { margin-top: 1.55em }
+.cv-sheet h3 { font-size: 1.08em; font-weight: 760; text-transform: uppercase; letter-spacing: .1em; color: var(--cv-accent); margin-bottom: .48em; break-after: avoid }
+.cv-sheet p { white-space: pre-line; orphans: 2; widows: 2 }
+.cv-entry { break-inside: avoid }
+.cv-entry + .cv-entry { margin-top: 1.05em }
+.cv-entry-heading { display: flex; gap: .8em; justify-content: space-between; align-items: baseline }
+.cv-entry-heading span { flex-shrink: 0; max-width: 42%; font-size: .96em }
+.cv-entry-heading b { font-size: 1.12em; font-weight: 710; color: #172135 }
+.cv-organization { font-weight: 530 }
+.cv-sheet ul { margin-top: .35em; list-style: disc; padding-left: 1.35em }
+.cv-sheet li { margin-top: .16em }
+.cv-classic { font-family: Georgia, 'Times New Roman', serif; line-height: 1.42 }
+.cv-classic header { text-align: center; border-bottom: none; padding-bottom: 0 }
+.cv-classic .cv-links { justify-content: center }
+.cv-classic h3 { padding-bottom: .15em; border-bottom: 1px solid currentColor }
+.cv-classic .cv-name { font-weight: 700; letter-spacing: -.025em }
+.cv-compact { line-height: 1.33 }
+.cv-compact header { border: 0; border-left: .4em solid var(--cv-accent); padding: 0 0 0 1em }
+.cv-compact .cv-name { font-size: 1.95em }
+.cv-compact h3 { text-transform: capitalize; letter-spacing: -.025em; font-size: 1.27em; margin-bottom: .34em }
+.cv-compact section { margin-top: 1em }
+.cv-compact .cv-entry + .cv-entry { margin-top: .6em }
+.cv-print { display: none }
+
+@container (width < 890px) {
+  .resume-studio .cv-tabs { display: flex; padding: 4px; margin-top: 20px; background: var(--color-surface-hover); border-radius: 14px }
+  .cv-tabs button { flex: 1; border-radius: 11px; padding: 10px; font-size: 14px; font-weight: 630; color: var(--color-text-muted) }
+  .cv-tabs button[aria-pressed="true"] { background: var(--color-surface); color: var(--color-primary); box-shadow: var(--card-shadow) }
+  .cv-columns { grid-template-columns: minmax(0, 1fr); margin-top: 16px }
+  .cv-columns[data-preview="true"] .cv-inputs, .cv-columns[data-preview="false"] .cv-stage { display: none }
+  .cv-stage { position: static; max-height: none; padding-inline: 10px; overflow: visible }
+  .cv-stylebar { margin-inline: -10px; padding: 10px; border-radius: 18px; position: static }
+}
+@page resumePage { size: A4; margin: 15mm }
+@media print {
+  body:has(.cv-print) { margin: 0; background: white; color-scheme: light; overflow: visible !important }
+  body:has(.cv-print) > :not(.cv-print) { display: none !important }
+  .cv-print { display: block; page: resumePage }
+  .cv-print .cv-sheet { font-size: 11pt; padding: 0; min-height: auto; print-color-adjust: exact }
+}

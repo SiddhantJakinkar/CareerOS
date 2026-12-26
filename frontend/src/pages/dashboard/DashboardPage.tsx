@@ -1,185 +1,162 @@
 import { useQuery } from '@tanstack/react-query';
-import { useNavigate } from 'react-router-dom';
-import { motion } from 'framer-motion';
-import { Briefcase, FileText, MessageSquare, Target, TrendingUp, Bot } from 'lucide-react';
+import { Link } from 'react-router-dom';
+import { ArrowRight, ArrowUpRight, Clock3, Sparkles } from 'lucide-react';
 import { dashboardApi } from '@/services/endpoints';
 import { useAuthStore } from '@/store';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { ToolArt } from '@/components/ToolArt';
+import { Card, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Progress } from '@/components/ui/progress';
 import { PageSkeleton } from '@/components/ui/skeleton';
 import { ErrorState } from '@/components/ui/empty-state';
-import { AnimatedCounter, CircularProgress, pageVariants } from '@/components/ui/motion';
+import { CircularProgress } from '@/components/ui/motion';
 import { formatDate } from '@/lib/utils';
 import { getAssessmentScoreLabel, getReadinessFactors, getStreamLabel } from '@/lib/academicStreams';
+import { DailyPlan } from './DailyPlan';
+import './dashboard.css';
+
+function PanelLink({ to, children }: { to: string; children: string }) {
+  return <Link to={to} className="inline-flex items-center gap-1.5 text-sm font-semibold text-primary hover:underline">
+    {children}<ArrowRight size={15} />
+  </Link>;
+}
 
 export default function DashboardPage() {
-  const navigate = useNavigate();
-  const user = useAuthStore((s) => s.user);
-  const profile = useAuthStore((s) => s.profile);
-  const stream = profile?.academicStream;
-
+  const user = useAuthStore(s => s.user);
+  const stream = useAuthStore(s => s.profile?.academicStream);
   const { data, isLoading, error, refetch } = useQuery({
     queryKey: ['dashboard'],
-    queryFn: async () => {
-      const res = await dashboardApi.get();
-      return res.data.data;
-    },
+    staleTime: 0,
+    queryFn: async () => (await dashboardApi.get()).data.data,
   });
 
   if (isLoading) return <PageSkeleton />;
-  if (error) return <ErrorState onRetry={() => refetch()} />;
+  if (error || !data) return <ErrorState onRetry={() => refetch()} />;
 
+  const resumeStatus = data.resume?.status ?? 'not_uploaded';
+  const hasResumeScore = resumeStatus === 'analyzed';
+  const hasAssessment = !!data.codingProgress?.length || data.scores.coding > 0;
+  const hasInterview = data.interviewProgress?.some(item => item.status === 'completed') || data.scores.interview > 0;
+  const hasMatches = !!data.recommendedJobs?.length;
   const stats = [
-    { label: 'ATS Score', value: data?.scores.ats ?? 0, icon: FileText, color: 'text-primary' },
-    { label: getAssessmentScoreLabel(stream), value: data?.scores.coding ?? 0, icon: Target, color: 'text-secondary' },
-    { label: 'Interview Score', value: data?.scores.interview ?? 0, icon: MessageSquare, color: 'text-success' },
-    { label: 'Job Match', value: data?.scores.jobMatch ?? 0, icon: TrendingUp, color: 'text-warning' },
+    { label: 'ATS Score', value: hasResumeScore ? data.resume.atsScore : null, art: 0, color: '#4080ff', href: '/resume-analyzer',
+      empty: resumeStatus === 'pending' ? 'Awaiting analysis' : 'Upload resume' },
+    { label: getAssessmentScoreLabel(stream), value: hasAssessment ? data.scores.coding : null, art: 3, color: '#1db989', href: '/coding' },
+    { label: 'Interview Score', value: hasInterview ? data.scores.interview : null, art: 1, color: '#a078f0', href: '/ai-interview' },
+    { label: 'Best job match', value: hasMatches ? data.scores.jobMatch : null, art: 2, color: '#f79e40', href: '/jobs?view=recommended', empty: 'No matches yet' },
   ];
+  const next = resumeStatus === 'not_uploaded'
+    ? { title: 'Upload your resume', text: 'Start with a resume check to see what to improve.', href: '/resume-analyzer' }
+    : resumeStatus === 'pending'
+      ? { title: 'Analyze resume', text: 'See how your resume reads and find missing keywords.', href: '/resume-analyzer' }
+      : !hasInterview || (hasAssessment && data.scores.interview <= data.scores.coding)
+        ? { title: 'Practice interview', text: 'Get ready for the next round with a mock interview.', href: '/ai-interview' }
+        : { title: 'Start assessment', text: 'Try a practice assessment to sharpen your skills.', href: '/coding' };
 
   return (
-    <motion.div variants={pageVariants} initial="initial" animate="animate" className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <h1 className="text-3xl font-bold">Welcome back, {user?.name?.split(' ')[0]}</h1>
-          <p className="text-text-muted">
-            Your placement readiness overview
-            {stream && stream !== 'other' && (
-              <span> · {getStreamLabel(stream)}</span>
-            )}
+    <div className="student-home space-y-5">
+      <section className="student-welcome">
+        <div className="relative max-w-[68%]">
+          <p className="mb-2.5 text-xs font-bold tracking-widest text-primary uppercase">
+            Dashboard {stream && stream !== 'other' && ' / ' + getStreamLabel(stream)}
           </p>
+          <h1 className="text-4xl font-bold">Welcome back, {user?.name?.trim().split(' ')[0]}</h1>
+          <p className="text-text-secondary">{next.text}</p>
         </div>
-        <Button onClick={() => navigate('/career-chat')}>
-          <Bot className="mr-2 h-4 w-4" /> Ask Career Copilot
-        </Button>
-      </div>
+        <div className="relative mt-5 flex flex-wrap gap-2.5">
+          <Button asChild className="rounded-full"><Link to={next.href}>{next.title} <ArrowRight size={17} /></Link></Button>
+          <Button variant="secondary" asChild className="rounded-full">
+            <Link to="/career-chat"><Sparkles size={17} className="text-primary" /> Ask Career Copilot</Link>
+          </Button>
+        </div>
+      </section>
 
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
-        <Card className="lg:col-span-1">
-          <CardHeader>
-            <CardTitle>Placement Readiness</CardTitle>
-          </CardHeader>
-          <CardContent className="flex flex-col items-center">
-            <CircularProgress value={data?.placementReadiness ?? 0} />
-            <p className="mt-4 text-center text-sm text-text-muted">
-              Based on {getReadinessFactors(stream)}
-            </p>
-          </CardContent>
+      <section className="score-grid" aria-label="Placement progress">
+        <Card className="readiness">
+          <CircularProgress value={data.placementReadiness ?? 0} size={95} strokeWidth={8} className="shrink-0" />
+          <div>
+            <CardTitle>Placement readiness</CardTitle>
+            <p className="mt-1 text-[13px] leading-relaxed text-text-muted">Based on {getReadinessFactors(stream)}.</p>
+          </div>
         </Card>
+        {stats.map(({ label, href, value, art, color, empty }) => (
+          <Link key={href} to={href} className="glass-card score-tile">
+            <span className="flex items-start justify-between"><ToolArt index={art} /><ArrowUpRight size={16} className="text-text-muted" /></span>
+            <span className="mt-3 text-sm font-medium text-text-muted">{label}</span>
+            {value == null ? (
+              <span className="mt-auto pt-2 text-sm font-semibold text-primary">{empty ?? 'Not attempted'}</span>
+            ) : <strong className="text-[1.65rem] tracking-tight">{value}%</strong>}
+            <span className="mt-2 h-1.5 rounded-full bg-surface-hover">
+              <span className="block h-full max-w-full rounded-full" style={{ width: (value ?? 0) + '%', background: color }} />
+            </span>
+          </Link>
+        ))}
+      </section>
 
-        <div className="grid grid-cols-2 gap-4 lg:col-span-2">
-          {stats.map((stat) => (
-            <motion.div key={stat.label} whileHover={{ scale: 1.02, y: -2 }}>
-              <Card>
-                <CardContent className="flex items-center gap-4 pt-6">
-                  <div className={`rounded-xl bg-surface-hover p-3 ${stat.color}`}>
-                    <stat.icon className="h-6 w-6" />
-                  </div>
-                  <div>
-                    <p className="text-sm text-text-muted">{stat.label}</p>
-                    <p className="text-2xl font-bold">
-                      <AnimatedCounter value={stat.value} suffix="%" />
-                    </p>
-                  </div>
-                </CardContent>
-              </Card>
-            </motion.div>
-          ))}
+      <div className="dashboard-panels">
+        <div className="min-w-0 space-y-5">
+          {user && <DailyPlan data={data} userId={user.id} />}
+          <Card>
+            <div className="panel-top"><CardTitle>Recommended jobs</CardTitle><PanelLink to="/jobs">View all jobs</PanelLink></div>
+            {!data.recommendedJobs?.length && (
+              <div className="space-y-3">
+                <p className="text-sm text-text-muted">Add your skills and target role to get personalized matches.</p>
+                <PanelLink to="/profile">Update profile</PanelLink>
+              </div>
+            )}
+            {data.recommendedJobs?.slice(0, 4).map(job =>
+              <Link key={job._id} className="job-teaser" to={'/jobs/' + job._id}>
+                <span className="grid size-11 shrink-0 place-items-center rounded-xl bg-primary/10 text-lg font-bold text-primary">{job.company?.[0]}</span>
+                <span className="min-w-0 flex-1">
+                  <span className="block font-semibold">{job.title}</span>
+                  <span className="text-sm text-text-muted">{job.company} · {job.location}</span>
+                </span>
+                {job.matchScore && <Badge variant="success">{job.matchScore.totalScore}% match</Badge>}
+              </Link>
+            )}
+          </Card>
+          <Card>
+            <div className="panel-top"><CardTitle>Recent activity</CardTitle><PanelLink to="/reports">View reports</PanelLink></div>
+            {!data.recentActivities?.length && <p className="text-sm text-text-muted">Your latest applications and practice sessions will appear here.</p>}
+            {data.recentActivities?.slice(0, 5).map((activity, i) =>
+              <div key={i} className="flex items-center gap-3 border-b border-border py-3 text-sm last:border-0">
+                <Clock3 size={16} className="shrink-0 text-text-muted" />
+                <span>{activity.action} {activity.entity}</span>
+                <span className="ml-auto shrink-0 text-xs text-text-muted">{formatDate(activity.createdAt)}</span>
+              </div>
+            )}
+          </Card>
         </div>
-      </div>
-
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
-        <Card>
-          <CardHeader className="flex flex-row items-center justify-between">
-            <CardTitle>Recommended Jobs</CardTitle>
-            <Button variant="ghost" size="sm" onClick={() => navigate('/jobs')}>View All</Button>
-          </CardHeader>
-          <CardContent className="space-y-3">
-            {data?.recommendedJobs?.slice(0, 4).map((job) => (
-              <div
-                key={job._id}
-                className="flex cursor-pointer items-center justify-between rounded-xl border border-border bg-surface-hover/50 p-4 transition-colors hover:bg-surface-hover"
-                onClick={() => navigate(`/jobs/${job._id}`)}
-              >
-                <div>
-                  <p className="font-medium">{job.title}</p>
-                  <p className="text-sm text-text-muted">{job.company} · {job.location}</p>
+        <div className="min-w-0 space-y-5">
+          <Card>
+            <div className="panel-top"><CardTitle>Applications</CardTitle><PanelLink to="/applications">Open tracker</PanelLink></div>
+            <dl className="grid grid-cols-3 gap-2">
+              {['Total', 'Applied', 'Interviews'].map((label, i) => (
+                <div key={label} className="flex flex-col-reverse gap-1 rounded-xl bg-background px-1 py-3 text-center">
+                  <dt className="text-xs font-medium text-text-muted sm:text-sm">{label}</dt>
+                  <dd className="text-2xl font-bold">{[data.applicationStats.total, data.applicationStats.applied, data.applicationStats.interviews][i] ?? 0}</dd>
                 </div>
-                {job.matchScore && (
-                  <Badge variant="success">{job.matchScore.totalScore}% Match</Badge>
-                )}
-              </div>
-            )) ?? <p className="text-text-muted">No recommendations yet</p>}
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardHeader>
-            <CardTitle>Skill Gaps</CardTitle>
-          </CardHeader>
-          <CardContent>
+              ))}
+            </dl>
+          </Card>
+          <Card>
+            <div className="panel-top"><CardTitle>Skills to develop</CardTitle><PanelLink to="/skill-gap">Analyze skills</PanelLink></div>
             <div className="flex flex-wrap gap-2">
-              {data?.skillGaps?.length ? (
-                data.skillGaps.map((skill) => (
-                  <Badge key={skill} variant="warning">{skill}</Badge>
-                ))
-              ) : (
-                <p className="text-text-muted">Complete skill gap analysis</p>
-              )}
+              {data.skillGaps?.length ? data.skillGaps.map(skill => <Badge key={skill} variant="warning">{skill}</Badge>)
+                : <p className="text-sm text-text-muted">Compare your skills with the requirements for your target role.</p>}
             </div>
-            <Button className="mt-4" variant="secondary" onClick={() => navigate('/skill-gap')}>
-              Analyze Skills
-            </Button>
-          </CardContent>
-        </Card>
+            {hasResumeScore && (
+              <div className="mt-5 border-t border-border pt-4">
+                <div className="panel-top"><CardTitle>Resume</CardTitle><PanelLink to="/resume-analyzer">View analysis</PanelLink></div>
+                <div className="flex flex-wrap gap-2">
+                  <Badge>{data.resume.atsScore}% ATS</Badge>
+                  {data.resume.topSkills?.map(skill => <Badge variant="secondary" key={skill}>{skill}</Badge>)}
+                </div>
+              </div>
+            )}
+          </Card>
+        </div>
       </div>
-
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
-        <Card>
-          <CardHeader><CardTitle>Applications</CardTitle></CardHeader>
-          <CardContent className="space-y-2">
-            <div className="flex justify-between"><span className="text-text-muted">Total</span><span className="font-bold">{data?.applicationStats.total ?? 0}</span></div>
-            <div className="flex justify-between"><span className="text-text-muted">Applied</span><span className="font-bold">{data?.applicationStats.applied ?? 0}</span></div>
-            <div className="flex justify-between"><span className="text-text-muted">Interviews</span><span className="font-bold">{data?.applicationStats.interviews ?? 0}</span></div>
-            <Button className="mt-4 w-full" variant="secondary" onClick={() => navigate('/applications')}>
-              <Briefcase className="mr-2 h-4 w-4" /> Track Applications
-            </Button>
-          </CardContent>
-        </Card>
-
-        <Card className="lg:col-span-2">
-          <CardHeader><CardTitle>Recent Activity</CardTitle></CardHeader>
-          <CardContent className="space-y-3">
-            {data?.recentActivities?.slice(0, 5).map((activity, i) => (
-              <div key={i} className="flex items-center justify-between border-b border-border pb-2 last:border-0">
-                <span className="text-sm">{activity.action} {activity.entity}</span>
-                <span className="text-xs text-text-muted">{formatDate(activity.createdAt)}</span>
-              </div>
-            )) ?? <p className="text-text-muted">No recent activity</p>}
-          </CardContent>
-        </Card>
-      </div>
-
-      {data?.resume && (
-        <Card>
-          <CardHeader><CardTitle>Resume Overview</CardTitle></CardHeader>
-          <CardContent>
-            <div className="flex items-center gap-6">
-              <div>
-                <p className="text-sm text-text-muted">ATS Score</p>
-                <p className="text-3xl font-bold text-primary">{data.resume.atsScore}%</p>
-              </div>
-              <div className="flex-1">
-                <Progress value={data.resume.atsScore} className="h-3" />
-              </div>
-              <div className="flex flex-wrap gap-2">
-                {data.resume.topSkills.map((s) => <Badge key={s}>{s}</Badge>)}
-              </div>
-            </div>
-          </CardContent>
-        </Card>
-      )}
-    </motion.div>
+    </div>
   );
 }

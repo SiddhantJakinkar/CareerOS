@@ -1,5 +1,4 @@
 import { VideoInterview } from '../models/VideoInterview.js';
-import { Profile } from '../models/Profile.js';
 import { Report } from '../models/Report.js';
 import { uploadVideoToCloudinary } from '../config/cloudinary.js';
 import { transcribeAudio } from '../ai/whisper.service.js';
@@ -8,6 +7,7 @@ import { updatePlacementReadiness, logActivity, createNotification } from './rec
 import { Interview } from '../models/Interview.js';
 import { AppError } from '../middleware/errorHandler.js';
 import { INTERVIEW_DOMAIN_IDS } from '../constants/interviewDomains.js';
+import { assertAllowedExtension, assertFileSignature, sanitizeFileName } from '../utils/fileValidation.js';
 
 export async function processVideoInterview(
   userId: string,
@@ -15,6 +15,9 @@ export async function processVideoInterview(
   title: string,
   domain: string
 ) {
+  assertAllowedExtension(file.originalname, ['mp4', 'webm', 'mov', 'mpeg', 'mpg']);
+  assertFileSignature(file.buffer, file.mimetype);
+
   const { url, publicId, duration } = await uploadVideoToCloudinary(file.buffer, 'video-interviews');
 
   const record = await VideoInterview.create({
@@ -23,7 +26,7 @@ export async function processVideoInterview(
     domain: domain || 'general',
     videoUrl: url,
     publicId,
-    fileName: file.originalname,
+    fileName: sanitizeFileName(file.originalname),
     fileSize: file.size,
     status: 'processing',
   });
@@ -42,36 +45,20 @@ export async function processVideoInterview(
     record.status = 'completed';
     await record.save();
 
-    const avgInterviewScore = Math.round(
-      (analysis.communication + analysis.confidence + analysis.clarity + analysis.structure) / 4
-    );
-
-    await Profile.findOneAndUpdate({ userId }, { interviewScore: avgInterviewScore });
-    await updatePlacementReadiness(userId);
-
-    await Report.create({
-      userId,
-      type: 'video_interview',
-      title: `Video Interview: ${record.title}`,
-      data: { videoInterviewId: record._id, analysis: record.analysis },
-      score: analysis.overallScore,
-    });
-
     const interviewDomain = INTERVIEW_DOMAIN_IDS.includes(domain as (typeof INTERVIEW_DOMAIN_IDS)[number])
       ? (domain as (typeof INTERVIEW_DOMAIN_IDS)[number])
       : 'hr';
 
-    await Interview.create({
+    const interview = await Interview.create({
       userId,
-      type: 'mock',
+      type: 'video',
       domain: interviewDomain,
       status: 'completed',
       overallScore: analysis.overallScore,
       metrics: {
-        technicalKnowledge: analysis.structure,
+        structure: analysis.structure,
         communication: analysis.communication,
         confidence: analysis.confidence,
-        problemSolving: analysis.clarity,
         clarity: analysis.clarity,
       },
       feedback: analysis.feedback,
@@ -79,12 +66,21 @@ export async function processVideoInterview(
       completedAt: new Date(),
     });
 
+    await Report.create({
+      userId,
+      type: 'video_interview',
+      title: 'Video interview · ' + record.title,
+      data: { videoInterviewId: record._id, interviewId: interview._id, analysis: record.analysis },
+      score: analysis.overallScore,
+    });
+    await updatePlacementReadiness(userId);
+
     await createNotification(
       userId,
       'Video Analysis Complete',
       `Your score: ${analysis.overallScore}%`,
       'interview',
-      '/ai-interview'
+      '/ai-interview?session=' + interview._id.toString()
     );
 
     await logActivity(userId, 'analyze', 'video_interview', record._id.toString());

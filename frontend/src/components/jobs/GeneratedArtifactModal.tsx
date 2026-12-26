@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { X, Copy, Download, Check } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
+import { openExternalUrl, safeExternalUrl } from '@/lib/utils';
 
 interface GeneratedArtifactModalProps {
   open: boolean;
@@ -34,8 +35,9 @@ export function GeneratedArtifactModal({
   };
 
   const handleDownload = () => {
-    if (downloadUrl) {
-      window.open(downloadUrl, '_blank');
+    const safeUrl = safeExternalUrl(downloadUrl);
+    if (safeUrl) {
+      openExternalUrl(safeUrl);
       return;
     }
     const blob = new Blob([content], { type: 'text/plain' });
