@@ -16,7 +16,7 @@ import { finalizeInterview } from './interview.controller.helpers.js';
 import { DOMAIN_LABELS, type InterviewDomainId } from '../constants/interviewDomains.js';
 import { env } from '../config/env.js';
 import { assertAllowedExtension, assertFileSignature } from '../utils/fileValidation.js';
-import { objectIdSchema } from '../middleware/validate.js';
+import { objectIdSchema, questionIndexSchema } from '../middleware/validate.js';
 
 export const createInviteSchema = z.object({
   domain: z.enum(INTERVIEW_DOMAIN_IDS),
@@ -24,11 +24,12 @@ export const createInviteSchema = z.object({
   companyName: z.string().trim().min(2).max(120),
   targetRole: z.string().trim().max(120).optional(),
   expiresInDays: z.coerce.number().min(1).max(30).default(7),
-  maxQuestions: z.coerce.number().min(3).max(10).default(6),
+  maxQuestions: z.coerce.number().int().min(3).max(10).default(6),
 });
 
 export const startLiveSchema = z.object({
   domain: z.enum(INTERVIEW_DOMAIN_IDS).optional(),
+  attemptId: z.string().uuid().optional(),
   inviteToken: z.string().trim().regex(/^[a-f0-9]{16,128}$/, 'Invalid invite token').optional(),
   jobId: objectIdSchema.optional(),
   jobTitle: z.string().trim().max(120).optional(),
@@ -37,6 +38,7 @@ export const startLiveSchema = z.object({
 
 export const liveTurnSchema = z.object({
   interviewId: objectIdSchema,
+  questionIndex: questionIndexSchema,
   transcript: z.string().max(15000).optional(),
   skipped: z
     .union([z.boolean(), z.string()])
@@ -141,7 +143,7 @@ export async function listMyInvites(req: Request, res: Response, next: NextFunct
 export async function startLive(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {
     const userId = req.user!.userId;
-    const { domain, inviteToken, jobId, jobTitle, companyName } = req.body as z.infer<
+    const { domain, inviteToken, attemptId, jobId, jobTitle, companyName } = req.body as z.infer<
       typeof startLiveSchema
     >;
 
@@ -153,14 +155,15 @@ export async function startLive(req: Request, res: Response, next: NextFunction)
     const result = await startLiveInterview(userId, {
       domain: domain as InterviewDomainId | undefined,
       inviteToken,
+      attemptId,
       jobId,
       jobTitle,
       companyName,
     });
 
-    await logActivity(userId, 'start', 'live_interview', result.interview._id.toString());
+    if (!result.recovered) await logActivity(userId, 'start', 'live_interview', result.interview._id.toString());
 
-    res.status(201).json({ success: true, data: result });
+    res.status(result.recovered ? 200 : 201).json({ success: true, data: result });
   } catch (error) {
     next(error);
   }
@@ -177,6 +180,7 @@ export async function liveTurn(req: Request, res: Response, next: NextFunction):
     }
 
     const result = await processLiveTurn(userId, body.interviewId, {
+      questionIndex: body.questionIndex,
       transcript: body.transcript,
       skipped: body.skipped,
       silenceTimeout: body.silenceTimeout,

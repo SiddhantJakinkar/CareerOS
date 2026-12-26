@@ -1,3 +1,4 @@
+import { trusted } from 'mongoose';
 import { z } from 'zod';
 import { Request, Response, NextFunction } from 'express';
 import { CodingTest } from '../models/CodingTest.js';
@@ -28,7 +29,9 @@ export const submitTestSchema = z.object({
         timeSpent: z.number().min(0).max(36000).default(0),
       })
     )
-    .max(100),
+    .max(100)
+    .refine((answers) => new Set(answers.map((a) => a.questionId)).size === answers.length,
+      'Each question can only be answered once'),
   timeTaken: z.number().min(0).max(36000).default(0),
 });
 
@@ -41,7 +44,7 @@ export async function seedAssessmentTestsIfNeeded(): Promise<void> {
 
   for (const test of SEED_TESTS) {
     await CodingTest.findOneAndUpdate(
-      { title: test.title, isPersonalized: { $ne: true } },
+      { title: test.title, isPersonalized: trusted({ $ne: true }) },
       { ...test, isActive: true },
       { upsert: true }
     );
@@ -109,13 +112,13 @@ export async function submitTest(req: Request, res: Response, next: NextFunction
     if (!test) throw new AppError('Test not found', 404);
     assertUserCanAccessTest(test, userId);
 
-    const topicAnalysis: Record<string, { correct: number; total: number; percentage: number }> = {};
+    const topicAnalysis: Record<string, { correct: number; total: number; percentage: number }> = Object.create(null);
     const answerSubmissions = [];
     let score = 0;
 
     for (const submission of answers) {
       const question = test.questions.find((q) => q.id === submission.questionId);
-      if (!question) continue;
+      if (!question) throw new AppError('Unknown question', 400);
 
       const isCorrect =
         submission.answer.trim().toLowerCase() === question.correctAnswer.trim().toLowerCase();

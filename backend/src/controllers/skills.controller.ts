@@ -1,3 +1,4 @@
+import { cacheDel, CacheKey } from '../utils/cache.js';
 import { z } from 'zod';
 import { Request, Response, NextFunction } from 'express';
 import { Profile } from '../models/Profile.js';
@@ -49,6 +50,7 @@ export async function getSkillGap(req: Request, res: Response, next: NextFunctio
       score: analysis.matchPercentage,
     });
 
+    await cacheDel(CacheKey.dashboard(userId));
     res.json({ success: true, data: analysis });
   } catch (error) {
     next(error);
@@ -59,6 +61,13 @@ export async function generateRoadmapHandler(req: Request, res: Response, next: 
   try {
     const userId = req.user!.userId;
     const { targetRole } = req.body;
+    const match = { userId, targetRole };
+    const collation = { locale: 'en', strength: 2 };
+    const existing = await Roadmap.findOne(match).collation(collation);
+    if (existing) {
+      res.json({ success: true, data: existing });
+      return;
+    }
 
     const profile = await Profile.findOne({ userId });
     if (!profile) throw new AppError('Profile not found', 404);
@@ -81,16 +90,18 @@ export async function generateRoadmapHandler(req: Request, res: Response, next: 
     );
 
     const roadmap = await Roadmap.findOneAndUpdate(
-      { userId, targetRole },
+      match,
       {
-        userId,
-        targetRole,
-        weeks: roadmapData.weeks.map((w) => ({ ...w, completed: false })),
-        totalWeeks: roadmapData.weeks.length,
-        skillGaps: roadmapData.skillGaps,
-        progress: 0,
+        $setOnInsert: {
+          userId,
+          targetRole,
+          weeks: roadmapData.weeks.map(w => ({ ...w, completed: false })),
+          totalWeeks: roadmapData.weeks.length,
+          skillGaps: roadmapData.skillGaps,
+          progress: 0,
+        },
       },
-      { upsert: true, new: true }
+      { upsert: true, new: true, collation }
     );
 
     await createNotification(
@@ -130,6 +141,7 @@ export async function updateRoadmapProgress(req: Request, res: Response, next: N
     roadmap.weeks[weekIndex].completed = completed;
 
     const completedWeeks = roadmap.weeks.filter((w) => w.completed).length;
+    roadmap.totalWeeks = roadmap.weeks.length;
     roadmap.progress = Math.round((completedWeeks / roadmap.totalWeeks) * 100);
     await roadmap.save();
 

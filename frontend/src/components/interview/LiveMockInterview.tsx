@@ -1,9 +1,12 @@
+import { useNavigate } from 'react-router-dom';
+import { useInterviewRefresh } from '@/hooks/useInterviewRefresh';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { motion } from 'framer-motion';
 import { toast } from 'sonner';
+import { isAxiosError } from 'axios';
 import { Mic, Bot, Clock, CheckCircle2, Loader2, Volume2, Target, Lightbulb, TrendingUp, Sparkles, Briefcase, MapPin } from 'lucide-react';
-import { interviewApi, jobApi } from '@/services/endpoints';
+import { interviewApi, jobApi, voiceApi } from '@/services/endpoints';
 import { getErrorMessage } from '@/services/api';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
@@ -22,6 +25,7 @@ type Phase =
   | 'systemCheck'
   | 'asking'
   | 'listening'
+  | 'recover'
   | 'processing'
   | 'feedback'
   | 'complete';
@@ -62,6 +66,8 @@ const METRIC_LABELS: Record<string, string> = {
 
 interface LiveMockInterviewProps extends InterviewDomainsData {
   jobId?: string;
+  onSessionChange?: (active: boolean) => void;
+  inviteMaxQuestions?: number;
   inviteToken?: string;
   inviteCompany?: string;
   inviteJobTitle?: string;
@@ -80,7 +86,7 @@ function getSpeechRecognition(): SpeechRecognition | null {
     webkitSpeechRecognition?: typeof SpeechRecognition;
   };
   const Ctor = w.SpeechRecognition ?? w.webkitSpeechRecognition;
-  return Ctor ? new Ctor() : null;
+  try { return Ctor ? new Ctor() : null; } catch { return null; }
 }
 
 function hasMeaningfulSpeech(text: string) {
@@ -94,11 +100,16 @@ export function LiveMockInterview({
   targetRole,
   academicStream,
   jobId,
+  onSessionChange,
   inviteToken,
+  inviteMaxQuestions,
   inviteCompany,
   inviteJobTitle,
   inviteDomain,
 }: LiveMockInterviewProps) {
+  const refreshInterview = useInterviewRefresh();
+  const navigate = useNavigate();
+  const mounted = useRef(false);
   const videoRef = useRef<HTMLVideoElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const recorderRef = useRef<MediaRecorder | null>(null);
@@ -106,19 +117,27 @@ export function LiveMockInterview({
   const recognitionRef = useRef<SpeechRecognition | null>(null);
   const transcriptRef = useRef('');
   const questionRef = useRef('');
-  const lastSpeechRef = useRef(Date.now());
+  const lastSpeechRef = useRef(0);
   const timersRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const submittingRef = useRef(false);
   const retryCountRef = useRef(0);
+  const attemptId = useRef<string | undefined>(undefined);
 
-  const [domain, setDomain] = useState(inviteDomain ?? recommended);
+  const [selection, setDomain] = useState<string>();
+  const domain = inviteDomain ?? selection ?? recommended;
   const [phase, setPhase] = useState<Phase>('welcome');
   const [consent, setConsent] = useState(false);
   const [interviewId, setInterviewId] = useState('');
   const [question, setQuestion] = useState('');
   const [questionNum, setQuestionNum] = useState(1);
-  const [maxQuestions, setMaxQuestions] = useState(6);
+  const [maxQuestions, setMaxQuestions] = useState(inviteMaxQuestions ?? 6);
+  const [useGemini, setUseGemini] = useState(false);
+  const [startError, setStartError] = useState('');
+  const [problem, setProblem] = useState('');
+  const [transcribing, setTranscribing] = useState(false);
+  const [pendingAudio, setPendingAudio] = useState<Blob>();
   const [config, setConfig] = useState<LiveConfig | null>(null);
+  const [manual, setManual] = useState(false);
   const [liveTranscript, setLiveTranscript] = useState('');
   const [timeLeft, setTimeLeft] = useState(QUESTION_TIME);
   const [feedback, setFeedback] = useState('');
@@ -126,8 +145,9 @@ export function LiveMockInterview({
   const [isCompletingInterview, setIsCompletingInterview] = useState(false);
 
   const { data: practiceJob, isLoading: jobLoading } = useQuery({
-    queryKey: ['job-practice', jobId],
-    queryFn: async () => (await jobApi.getById(jobId!)).data.data.job,
+    queryKey: ['job', jobId],
+    queryFn: async () => (await jobApi.getById(jobId!)).data.data,
+    select: data => data.job,
     enabled: !!jobId,
   });
 
@@ -137,11 +157,6 @@ export function LiveMockInterview({
     questionRef.current = question;
   }, [question]);
 
-  useEffect(() => {
-    if (inviteDomain) setDomain(inviteDomain);
-    else setDomain(recommended);
-  }, [recommended, inviteDomain]);
-
   const clearTimers = useCallback(() => {
     if (timersRef.current) {
       clearInterval(timersRef.current);
@@ -150,6 +165,8 @@ export function LiveMockInterview({
   }, []);
 
   const stopStream = useCallback(() => {
+    if (recorderRef.current?.state === 'recording') recorderRef.current.stop();
+    recorderRef.current = null;
     streamRef.current?.getTracks().forEach((t) => t.stop());
     streamRef.current = null;
     if (videoRef.current) videoRef.current.srcObject = null;
@@ -158,18 +175,19 @@ export function LiveMockInterview({
     clearTimers();
   }, [clearTimers]);
 
-  useEffect(
-    () => () => {
-      speechSynthesis.cancel();
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      if ('speechSynthesis' in window) speechSynthesis.cancel();
       stopStream();
-    },
-    [stopStream]
-  );
+    };
+  }, [stopStream]);
 
   const speak = useCallback(
     (text: string): Promise<void> =>
       new Promise((resolve) => {
-        if (!('speechSynthesis' in window)) {
+        if (!mounted.current || !('speechSynthesis' in window)) {
           resolve();
           return;
         }
@@ -188,6 +206,10 @@ export function LiveMockInterview({
       video: { facingMode: 'user', width: { ideal: 1280 }, height: { ideal: 720 } },
       audio: true,
     });
+    if (!mounted.current) {
+      stream.getTracks().forEach(track => track.stop());
+      throw new Error('Session closed');
+    }
     streamRef.current = stream;
     if (videoRef.current) {
       videoRef.current.srcObject = stream;
@@ -204,33 +226,54 @@ export function LiveMockInterview({
   const startListeningPhaseRef = useRef<() => void>(() => {});
 
   const startMutation = useMutation({
-    mutationFn: () =>
-      interviewApi.startLive({
+    mutationFn: async () => {
+      setStartError('');
+      setPhase('systemCheck');
+      setManual(false);
+      onSessionChange?.(true);
+      window.scrollTo({ top: 0, behavior: 'instant' });
+      // Request media before creating a round or consuming a single-use invitation.
+      if (!window.MediaRecorder || !navigator.mediaDevices?.getUserMedia) {
+        throw new Error('This browser does not support camera and microphone recording.');
+      }
+      try {
+        const stream = await setupMedia();
+        // Check audio recording before asking the server to claim a single-use invitation.
+        const probe = new MediaRecorder(new MediaStream(stream.getAudioTracks()));
+        probe.start();
+        probe.stop();
+      } catch {
+        throw new Error('Allow camera and microphone access and check browser recording support.');
+      }
+      if (inviteToken) attemptId.current ??= crypto.randomUUID();
+      return interviewApi.startLive({
+        attemptId: attemptId.current,
         domain: inviteToken || jobId ? undefined : domain,
-        inviteToken,
-        jobId,
-        companyName: inviteCompany,
-        jobTitle: inviteJobTitle,
-      }),
+        inviteToken, jobId, companyName: inviteCompany, jobTitle: inviteJobTitle,
+      });
+    },
     onSuccess: async (res) => {
+      if (!mounted.current) return;
       const data = res.data.data;
       setInterviewId(data.interview._id);
       setQuestion(data.currentQuestion);
       setQuestionNum(1);
       setMaxQuestions(data.interview.liveMeta?.maxQuestions ?? data.config.maxQuestions);
       setConfig(data.config);
-      setPhase('systemCheck');
-      try {
-        await setupMedia();
-        setPhase('asking');
-        await speak(data.currentQuestion);
-        setTimeout(() => startListeningPhaseRef.current(), 100);
-      } catch {
-        toast.error('Camera/microphone access required');
-        setPhase('welcome');
-      }
+      setPhase('asking');
+      await speak(data.currentQuestion);
+      setTimeout(() => startListeningPhaseRef.current(), 100);
     },
-    onError: (e) => toast.error(getErrorMessage(e)),
+    onError: (error) => {
+      stopStream();
+      if (!mounted.current) return;
+      setPhase('welcome');
+      onSessionChange?.(false);
+      const uncertain = isAxiosError(error) && (!error.response || error.response.status >= 500);
+      setStartError(inviteToken && uncertain
+        ? 'The interview start could not be confirmed. Retry in this tab to recover your first question.'
+        : getErrorMessage(error));
+    },
   });
 
   const stopRecording = useCallback(async () => {
@@ -249,6 +292,8 @@ export function LiveMockInterview({
   const beginListening = useCallback(() => {
     if (!streamRef.current) return;
 
+    setPendingAudio(undefined);
+    setProblem('');
     setPhase('listening');
     setTimeLeft(config?.questionTimeSeconds ?? QUESTION_TIME);
     transcriptRef.current = '';
@@ -256,32 +301,56 @@ export function LiveMockInterview({
     lastSpeechRef.current = Date.now();
     chunksRef.current = [];
 
-    const mimeType = MediaRecorder.isTypeSupported('video/webm') ? 'video/webm' : 'video/mp4';
-    recorderRef.current = new MediaRecorder(streamRef.current, { mimeType });
-    recorderRef.current.ondataavailable = (e) => {
-      if (e.data.size > 0) chunksRef.current.push(e.data);
-    };
-    recorderRef.current.start(500);
+    // The camera is a local preview. Only use audio when we need server transcription.
+    try {
+      const audioStream = new MediaStream(streamRef.current.getAudioTracks());
+      const recorder = new MediaRecorder(audioStream);
+      recorderRef.current = recorder;
+      recorder.ondataavailable = e => {
+        if (e.data.size > 0) chunksRef.current.push(e.data);
+      };
+      recorder.start(500);
+    } catch {
+      setPhase('recover');
+      setProblem('Audio recording stopped. You can type your answer below.');
+      return;
+    }
 
     const recognition = getSpeechRecognition();
+    setManual(!recognition);
     if (recognition) {
       recognition.continuous = true;
       recognition.interimResults = true;
       recognition.lang = 'en-IN';
-      recognition.onresult = (event: SpeechRecognitionEvent) => {
-        let text = '';
-        for (let i = event.resultIndex; i < event.results.length; i++) {
-          text += event.results[i][0].transcript;
-        }
-        if (text.trim()) {
+      recognition.onresult = event => {
+        if (recognitionRef.current !== recognition) return;
+        const parts: string[] = [];
+        for (let i = 0; i < event.results.length; i++) parts.push(event.results[i][0].transcript);
+        // Interim recognition results replace previous guesses for the same phrase.
+        const text = parts.join(' ').trim();
+        if (text && text !== transcriptRef.current) {
           lastSpeechRef.current = Date.now();
-          transcriptRef.current = `${transcriptRef.current} ${text}`.trim();
-          setLiveTranscript(transcriptRef.current);
+          transcriptRef.current = text;
+          setLiveTranscript(text);
         }
       };
-      recognition.onerror = () => {};
-      recognition.start();
-      recognitionRef.current = recognition;
+      // An unexpected end can leave a partial caption. Keep the complete audio instead.
+      const useRecording = () => {
+        if (recognitionRef.current !== recognition) return;
+        recognitionRef.current = null;
+        transcriptRef.current = '';
+        setLiveTranscript('');
+        setManual(true);
+      };
+      recognition.addEventListener('end', useRecording);
+      recognition.onerror = useRecording;
+      try {
+        recognitionRef.current = recognition;
+        recognition.start();
+      } catch {
+        recognitionRef.current = null;
+        setManual(true);
+      }
     }
 
     const silenceMs = (config?.silenceSeconds ?? SILENCE_TIME) * 1000;
@@ -289,41 +358,23 @@ export function LiveMockInterview({
       (config?.postSpeechSilenceSeconds ?? POST_SPEECH_SILENCE) * 1000;
 
     clearTimers();
+    const deadline = Date.now() + (config?.questionTimeSeconds ?? QUESTION_TIME) * 1000;
     timersRef.current = setInterval(() => {
-      setTimeLeft((prev) => {
-        const silenceElapsed = Date.now() - lastSpeechRef.current;
-        const hasSpeech = hasMeaningfulSpeech(transcriptRef.current);
-
-        if (!hasSpeech && silenceElapsed >= silenceMs) {
-          if (retryCountRef.current === 0) {
-            clearTimers();
-            void reAskCurrentQuestionRef.current();
-            return prev;
-          }
-          clearTimers();
-          void submitTurnRef.current({ silenceTimeout: true, afterRetry: true });
-          return prev;
-        }
-
-        if (hasSpeech && silenceElapsed >= postSpeechMs) {
-          clearTimers();
-          void submitTurnRef.current({});
-          return prev;
-        }
-
-        if (prev <= 1) {
-          clearTimers();
-          if (hasSpeech) {
-            void submitTurnRef.current({});
-          } else if (retryCountRef.current === 0) {
-            void reAskCurrentQuestionRef.current();
-          } else {
-            void submitTurnRef.current({ silenceTimeout: true, afterRetry: true });
-          }
-          return 0;
-        }
-        return prev - 1;
-      });
+      const remaining = Math.max(0, Math.ceil((deadline - Date.now()) / 1000));
+      setTimeLeft(remaining);
+      if (!recognitionRef.current) {
+        if (!remaining) void submitTurnRef.current({});
+        return;
+      }
+      const silence = Date.now() - lastSpeechRef.current;
+      const hasSpeech = hasMeaningfulSpeech(transcriptRef.current);
+      if (hasSpeech && (!remaining || silence >= postSpeechMs)) {
+        void submitTurnRef.current({});
+      } else if (!hasSpeech && (!remaining || silence >= silenceMs)) {
+        clearTimers();
+        if (!retryCountRef.current) void reAskCurrentQuestionRef.current();
+        else void submitTurnRef.current({ silenceTimeout: true, afterRetry: true });
+      }
     }, 1000);
   }, [config, clearTimers]);
 
@@ -355,7 +406,9 @@ export function LiveMockInterview({
       setIsCompletingInterview(isLastQuestion);
       setPhase('processing');
 
-      let audioBlob: Blob | undefined;
+      recognitionRef.current?.stop();
+      recognitionRef.current = null;
+      let audioBlob = pendingAudio;
       if (recorderRef.current?.state === 'recording') {
         audioBlob = await new Promise<Blob | undefined>((resolve) => {
           const rec = recorderRef.current!;
@@ -365,24 +418,32 @@ export function LiveMockInterview({
           };
           rec.stop();
         });
-      } else {
-        recognitionRef.current?.stop();
-        recognitionRef.current = null;
       }
 
-      const transcript = transcriptRef.current.trim();
+      if (!mounted.current) return;
+      setPendingAudio(audioBlob);
+      let transcript = transcriptRef.current.trim();
       const duration = (config?.questionTimeSeconds ?? QUESTION_TIME) - timeLeft;
 
       try {
+        if (useGemini && audioBlob && !transcript && !opts.silenceTimeout && !opts.skipped) {
+          transcript = (await voiceApi.transcribe(audioBlob, 'gemini')).data.data.transcript.trim();
+          if (!mounted.current) return;
+          transcriptRef.current = transcript;
+          setLiveTranscript(transcript);
+        }
         const res = await interviewApi.liveTurn(interviewId, {
+          questionIndex: questionNum - 1,
           transcript,
           skipped: opts.skipped,
           silenceTimeout: opts.silenceTimeout,
           afterRetry: opts.afterRetry,
           durationSeconds: Math.max(1, duration),
-          audio: audioBlob,
+          audio: transcript || useGemini || opts.skipped || opts.silenceTimeout ? undefined : audioBlob,
         });
         const data = res.data.data;
+        if (!mounted.current) return;
+        setPendingAudio(undefined);
         const evalFeedback = data.evaluation?.feedback ?? '';
         setFeedback(evalFeedback);
         transcriptRef.current = '';
@@ -410,6 +471,8 @@ export function LiveMockInterview({
           await speak(data.nextQuestion);
           startListeningPhase();
         } else {
+          stopStream();
+          refreshInterview();
           spoken += ' That wraps up our interview. Thank you for your time.';
           setPhase('feedback');
           await speak(spoken);
@@ -418,7 +481,6 @@ export function LiveMockInterview({
           await speak(
             'I am preparing your overall interview review with personalized suggestions. Please check the summary on your screen.'
           );
-          stopStream();
           const reportRes = await interviewApi.getReport(interviewId);
           setReport(reportRes.data.data);
           setIsCompletingInterview(false);
@@ -426,26 +488,72 @@ export function LiveMockInterview({
           toast.success('Interview complete!');
         }
       } catch (e) {
-        toast.error(getErrorMessage(e));
+        if (!mounted.current) return;
         setIsCompletingInterview(false);
-        setPhase('listening');
+        // A lost response can follow a successful write. Reconcile before offering a retry.
+        const recovered = await interviewApi.getReport(interviewId).then(res => res.data.data).catch(() => null);
+        if (!mounted.current) return;
+        if (recovered?.interview?.status === 'completed') {
+          setPendingAudio(undefined);
+          stopStream();
+          refreshInterview();
+          setReport(recovered);
+          setPhase('complete');
+          return;
+        }
+        const saved = recovered?.interview;
+        if (saved && saved.currentQuestionIndex >= questionNum && saved.questions[saved.currentQuestionIndex]) {
+          const next = saved.questions[saved.currentQuestionIndex];
+          setQuestionNum(saved.currentQuestionIndex + 1);
+          setQuestion(next);
+          setFeedback(recovered.answers?.at(-1)?.evaluation?.feedback ?? '');
+          setPhase('asking');
+          await speak(next);
+          startListeningPhase();
+          return;
+        }
+        if (!streamRef.current) {
+          refreshInterview();
+          navigate('/ai-interview?session=' + interviewId, { replace: true });
+          return;
+        }
+        setProblem(getErrorMessage(e));
+        setPhase('recover');
       } finally {
         submittingRef.current = false;
       }
     },
-    [interviewId, timeLeft, config, questionNum, maxQuestions, clearTimers, speak, stopStream, startListeningPhase]
+    [interviewId, timeLeft, config, questionNum, maxQuestions, clearTimers, speak, stopStream, startListeningPhase, refreshInterview, navigate, useGemini, pendingAudio]
   );
 
-  submitTurnRef.current = submitTurn;
-  beginListeningRef.current = beginListening;
-  reAskCurrentQuestionRef.current = reAskCurrentQuestion;
-  startListeningPhaseRef.current = startListeningPhase;
+  useEffect(() => {
+    submitTurnRef.current = submitTurn;
+    beginListeningRef.current = beginListening;
+    reAskCurrentQuestionRef.current = reAskCurrentQuestion;
+    startListeningPhaseRef.current = startListeningPhase;
+  }, [submitTurn, beginListening, reAskCurrentQuestion, startListeningPhase]);
+
+  async function transcribePending() {
+    if (!pendingAudio) return;
+    setTranscribing(true);
+    try {
+      const text = (await voiceApi.transcribe(pendingAudio, 'gemini')).data.data.transcript;
+      transcriptRef.current = text;
+      setLiveTranscript(text);
+      setProblem('Review your transcript, then submit your answer.');
+    } catch (error) {
+      setProblem(getErrorMessage(error));
+    } finally {
+      setTranscribing(false);
+    }
+  }
 
   const companyLabel = inviteCompany ?? practiceJob?.company;
   const jobLabel = inviteJobTitle ?? practiceJob?.title;
 
   const isLive =
     phase === 'systemCheck' ||
+    phase === 'recover' ||
     phase === 'asking' ||
     phase === 'listening' ||
     phase === 'processing' ||
@@ -518,12 +626,10 @@ export function LiveMockInterview({
 
             <ul className="space-y-2 text-sm text-text-secondary">
               <li>• AI interviewer speaks each question aloud</li>
-              <li>• Live camera + microphone during your answer</li>
-              <li>• {SILENCE_TIME}s silence → question repeated once, then moves on</li>
-              <li>• After you speak, a short pause auto-submits your answer</li>
-              <li>• Feedback on your answer, then next question automatically</li>
-              <li>• {QUESTION_TIME}s max per question</li>
-              <li>• Up to {maxQuestions} dynamic questions</li>
+              <li>• Up to {maxQuestions} questions, {QUESTION_TIME} seconds each</li>
+              <li>• With live captions, a short pause submits your answer. After {SILENCE_TIME} seconds of silence, the interviewer repeats the question once.</li>
+              <li>• Without captions, select Submit answer when you finish. The timer also submits your recording.</li>
+              <li>• If transcription fails, the timer pauses so you can retry or type.</li>
             </ul>
 
             {!inviteToken && !jobId && (
@@ -538,6 +644,10 @@ export function LiveMockInterview({
               />
             )}
 
+            <label className="flex cursor-pointer items-start gap-3 text-sm text-text-secondary">
+              <input type="checkbox" checked={useGemini} onChange={e => setUseGemini(e.target.checked)} className="mt-1" />
+              Use Gemini instead of Whisper for audio transcription when live captions are unavailable
+            </label>
             <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-border p-4">
               <input
                 type="checkbox"
@@ -546,14 +656,16 @@ export function LiveMockInterview({
                 className="mt-1"
               />
               <span className="text-sm text-text-secondary">
-                I agree this session will be recorded and evaluated by AI. I will not cheat or use
-                external help.
+                I agree to AI evaluation of my answers. The camera preview stays on this device. Audio is sent for transcription when a live transcript is unavailable.
               </span>
             </label>
 
+            {startError && <p role="alert" className="rounded-xl bg-warning/10 p-3 text-sm text-warning">
+              {startError}
+            </p>}
             <Button
               size="lg"
-              className="w-full"
+              className="h-auto min-h-12 w-full px-3 whitespace-normal"
               disabled={!consent || (!!jobId && jobLoading)}
               loading={startMutation.isPending}
               onClick={() => startMutation.mutate()}
@@ -580,7 +692,7 @@ export function LiveMockInterview({
               </Badge>
             </CardHeader>
             <CardContent className="space-y-4 p-4">
-              <Progress value={((questionNum - 1) / maxQuestions) * 100} className="h-1.5" />
+              <Progress aria-label="Live interview progress" value={((questionNum - 1) / maxQuestions) * 100} className="h-1.5" />
 
               <div className="relative aspect-video overflow-hidden rounded-xl bg-black">
                 <video
@@ -625,7 +737,25 @@ export function LiveMockInterview({
               <CardTitle className="text-base">Your live answer</CardTitle>
             </CardHeader>
             <CardContent className="space-y-4">
-              <div className="min-h-[140px] rounded-xl bg-surface-hover p-4 text-sm text-text-secondary">
+              {phase === 'recover' ? <div className="space-y-3">
+                <p role="alert" className="text-sm text-warning">{problem}</p>
+                <label className="block text-sm font-semibold" htmlFor="live-recovery">Edit or type your answer</label>
+                <textarea id="live-recovery" rows={5} maxLength={15000} disabled={transcribing}
+                  className="block w-full rounded-xl border border-border bg-background p-3"
+                  value={liveTranscript} onChange={e => {
+                    transcriptRef.current = e.target.value;
+                    setLiveTranscript(e.target.value);
+                  }} />
+                {pendingAudio && !liveTranscript.trim() && <Button className="h-auto min-h-12 w-full whitespace-normal"
+                  loading={transcribing} variant="secondary" onClick={transcribePending}>
+                  {useGemini ? 'Retry with Gemini' : 'Transcribe clip with Gemini'}
+                </Button>}
+                {liveTranscript.trim() ? <Button className="w-full" disabled={transcribing}
+                  onClick={() => submitTurn({})}>Submit answer</Button>
+                  : pendingAudio && !useGemini && <Button className="w-full" disabled={transcribing}
+                    onClick={() => submitTurn({})}>Retry with Whisper</Button>}
+                <Button className="w-full" variant="secondary" disabled={transcribing} onClick={startListeningPhase}>Record again</Button>
+              </div> : <div className="min-h-[140px] rounded-xl bg-surface-hover p-4 text-sm text-text-secondary">
                 {liveTranscript || (
                   <span className="text-text-muted">
                     {phase === 'asking' || phase === 'feedback'
@@ -634,10 +764,13 @@ export function LiveMockInterview({
                         ? isCompletingInterview
                           ? 'Preparing your overall interview review...'
                           : 'Evaluating your answer...'
-                        : 'Speak your answer — transcript appears here live'}
+                        : manual ? 'Recording audio. Submit when you finish speaking.' : 'Speak your answer — transcript appears here live'}
                   </span>
                 )}
-              </div>
+              </div>}
+              {phase === 'listening' && <Button className="w-full" onClick={() => submitTurn({})}>
+                Submit answer
+              </Button>}
               {feedback && (
                 <div className="rounded-xl border border-border p-3 text-sm text-text-secondary">
                   <Badge className="mb-2" variant="secondary">
@@ -646,12 +779,18 @@ export function LiveMockInterview({
                   <p>{feedback}</p>
                 </div>
               )}
+              <Button className="w-full" variant="secondary" onClick={() => {
+                if (!window.confirm('Leave this live interview? This round cannot be resumed.')) return;
+                stopStream();
+                navigate('/dashboard', { replace: true });
+              }}>Leave interview</Button>
               <p className="text-xs text-text-muted">
                 <Clock className="mr-1 inline h-3 w-3" />
-                {phase === 'feedback' && !isCompletingInterview
+                {phase === 'recover' ? 'Timer paused. This question is still open.' : phase === 'feedback' && !isCompletingInterview
                   ? 'Interviewer is giving feedback and moving to the next question...'
                   : phase === 'processing' && isCompletingInterview
                     ? 'Generating your overall review, suggestions, and focus areas...'
+                    : manual ? 'Submit your answer before the timer ends, or wait for automatic submission.'
                     : `Stay silent ${config?.silenceSeconds ?? SILENCE_TIME}s to get the question repeated once`}
               </p>
             </CardContent>
@@ -706,7 +845,7 @@ export function LiveMockInterview({
                       <span>{METRIC_LABELS[key] ?? key}</span>
                       <span className="font-medium">{val}%</span>
                     </div>
-                    <Progress value={val} className="h-2" />
+                    <Progress aria-label={METRIC_LABELS[key] ?? key} value={val} className="h-2" />
                   </div>
                 ))}
               </CardContent>
@@ -813,8 +952,8 @@ export function LiveMockInterview({
             </CardContent>
           </Card>
 
-          <Button size="lg" onClick={() => window.location.reload()}>
-            Start New Interview
+          <Button size="lg" onClick={() => inviteToken ? navigate('/reports') : window.location.reload()}>
+            {inviteToken ? 'View reports' : 'Start New Interview'}
           </Button>
         </motion.div>
       )}

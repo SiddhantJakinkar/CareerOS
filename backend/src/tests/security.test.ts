@@ -1,15 +1,7 @@
 import { describe, it, mock } from 'node:test';
 import assert from 'node:assert/strict';
 
-// Populate dummy test env before dynamically importing modules that transitively load config/env.ts
-process.env.NODE_ENV ??= 'test';
-process.env.MONGODB_URI ??= 'mongodb://127.0.0.1:27017/careeros-test';
-process.env.JWT_SECRET ??= 'test-jwt-secret-placeholder-32-chars-min';
-process.env.JWT_REFRESH_SECRET ??= 'test-refresh-secret-placeholder-32-chars';
-process.env.GEMINI_API_KEY ??= 'test-gemini-placeholder';
-process.env.CLOUDINARY_CLOUD_NAME ??= 'test-cloud';
-process.env.CLOUDINARY_API_KEY ??= 'test-key';
-process.env.CLOUDINARY_API_SECRET ??= 'test-secret';
+import './env.js';
 
 describe('fileValidation', () => {
   it('accepts valid PDF magic bytes', async () => {
@@ -97,7 +89,7 @@ describe('counselor access control', () => {
     );
     const appMock = mock.method(Application, 'find', () => chain([]));
     const intMock = mock.method(Interview, 'find', () => chain([]));
-    const codeMock = mock.method(CodingResult, 'find', () => chain([]));
+    const codeMock = mock.method(CodingResult, 'find', () => ({ populate: () => chain([]) }));
     const resMock = mock.method(Resume, 'findOne', () => ({ sort: () => Promise.resolve(null) }));
 
     try {
@@ -179,16 +171,25 @@ describe('input sanitization and validation', () => {
   it('restricts live interview turn duration to 0-3600 seconds', async () => {
     const { liveTurnSchema } = await import('../controllers/liveInterview.controller.js');
     const validId = '507f1f77bcf86cd799439011';
-    assert.doesNotThrow(() => liveTurnSchema.parse({ interviewId: validId, durationSeconds: 120 }));
-    assert.throws(() => liveTurnSchema.parse({ interviewId: validId, durationSeconds: -1 }));
-    assert.throws(() => liveTurnSchema.parse({ interviewId: validId, durationSeconds: 3601 }));
+    assert.doesNotThrow(() => liveTurnSchema.parse({ interviewId: validId, questionIndex: 0, durationSeconds: 120 }));
+    assert.throws(() => liveTurnSchema.parse({ interviewId: validId, questionIndex: 0, durationSeconds: -1 }));
+    assert.throws(() => liveTurnSchema.parse({ interviewId: validId, questionIndex: 0, durationSeconds: 3601 }));
   });
 });
 
 describe('csrf cookie contract', () => {
-  it('requires matching header and cookie values', () => {
-    const cookie = 'abc123';
-    const header = 'abc123';
-    assert.equal(cookie === header, true);
+  it('enforces matching CSRF tokens in the real middleware', async () => {
+    const { csrfProtection } = await import('../middleware/csrf.js');
+    const check = (cookie?: string, header?: string) => {
+      const next = mock.fn();
+      csrfProtection({ method: 'POST', cookies: { csrf_token: cookie }, headers: { 'x-csrf-token': header } } as unknown as Parameters<typeof csrfProtection>[0],
+        {} as Parameters<typeof csrfProtection>[1], next);
+      assert.equal(next.mock.callCount(), 1);
+      return next.mock.calls[0].arguments[0];
+    };
+    assert.equal(check('abc', 'abc'), undefined);
+    assert.equal(check('abc', 'def').statusCode, 403);
+    assert.equal(check(undefined, 'abc').statusCode, 403);
+    assert.equal(check('abc').statusCode, 403);
   });
 });

@@ -12,6 +12,8 @@ export default function JoinInterviewPage() {
     queryKey: ['interview-invite', token],
     queryFn: async () => (await interviewApi.getInvitePublic(token!)).data.data,
     enabled: Boolean(token),
+    retry: false,
+    gcTime: 0,
   });
 
   if (!token) return <Navigate to="/ai-interview?mode=video" replace />;
@@ -21,7 +23,7 @@ export default function JoinInterviewPage() {
     return (
       <Card className="mx-auto mt-12 max-w-lg">
         <CardContent className="py-8 text-center">
-          <p className="text-lg font-semibold">Interview link invalid or expired</p>
+          <h1 className="text-xl font-bold">Interview link invalid or expired</h1>
           <p className="mt-2 text-sm text-text-muted">
             Ask the company to send a new link from CareerOS.
           </p>
@@ -39,10 +41,12 @@ export default function JoinInterviewPage() {
         </p>
       </div>
       <LiveMockInterview
+        key={token}
         domains={[{ id: data.domain, label: data.domainLabel, description: '' }]}
         recommended={data.domain}
         reason="Company screening interview"
         targetRole={data.jobTitle}
+        inviteMaxQuestions={data.maxQuestions}
         inviteToken={token}
         inviteCompany={data.companyName}
         inviteJobTitle={data.jobTitle}

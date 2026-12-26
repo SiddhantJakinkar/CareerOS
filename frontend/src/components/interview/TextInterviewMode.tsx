@@ -1,273 +1,200 @@
-import { useEffect, useState } from 'react';
-import { useQuery, useMutation } from '@tanstack/react-query';
-import { motion } from 'framer-motion';
-import { toast } from 'sonner';
-import { MessageSquare, Send, CheckCircle2, TrendingUp } from 'lucide-react';
+import { useState } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Link } from 'react-router-dom';
+import { isAxiosError } from 'axios';
+import { ArrowLeft, ArrowRight, CheckCircle2, ChevronDown, Lightbulb, Send } from 'lucide-react';
+import { useInterviewRefresh } from '@/hooks/useInterviewRefresh';
 import { interviewApi } from '@/services/endpoints';
 import { getErrorMessage } from '@/services/api';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import { Badge } from '@/components/ui/badge';
+import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
-import { Progress } from '@/components/ui/progress';
 import { CircularProgress } from '@/components/ui/motion';
-import { DomainSelector } from '@/components/interview/DomainSelector';
-import type { InterviewDomainsData } from '@/components/interview/DomainSelector';
+import { Progress } from '@/components/ui/progress';
+import { PageSkeleton } from '@/components/ui/skeleton';
+import { ErrorState } from '@/components/ui/empty-state';
+import { VoiceInterviewMode } from './VoiceInterviewMode';
+import type { InterviewReview, PracticeAnswer } from '@/types';
 
-interface InterviewReport {
-  interview: {
-    overallScore: number;
-    feedback?: string;
-    metrics: Record<string, number>;
-    strengths?: string[];
-    focusAreas?: string[];
-    suggestions?: string[];
-  };
-  answers: Array<{
-    question: string;
-    answer: string;
-    score: number;
-    feedback?: string;
-  }>;
+function Feedback({ evaluation }: Pick<PracticeAnswer, 'evaluation'>) {
+  return <div className="space-y-4 text-sm leading-relaxed text-text-secondary">
+    <p>{evaluation.feedback}</p>
+    {evaluation.strengths?.length > 0 && <div>
+      <p className="flex items-center gap-2 font-bold text-success"><CheckCircle2 size={16} /> What worked</p>
+      <ul className="mt-1 list-disc space-y-1 pl-5">{evaluation.strengths.map((item, i) => <li key={i}>{item}</li>)}</ul>
+    </div>}
+    {evaluation.improvements?.length > 0 && <div>
+      <p className="flex items-center gap-2 font-bold text-primary"><Lightbulb size={16} /> Try next time</p>
+      <ul className="mt-1 list-disc space-y-1 pl-5">{evaluation.improvements.map((item, i) => <li key={i}>{item}</li>)}</ul>
+    </div>}
+  </div>;
 }
 
-function domainLabel(domains: InterviewDomainsData['domains'], id: string): string {
-  return domains.find((d) => d.id === id)?.label ?? id;
+function Answers({ answers }: Pick<InterviewReview, 'answers'>) {
+  if (!answers.length) return null;
+  return <Card>
+    <h2 className="mb-3 text-xl font-bold">Review your answers</h2>
+    {answers.map(({ question, answer, transcript, evaluation, questionIndex }) =>
+      <details className="group border-t border-border" key={questionIndex}>
+        <summary className="flex cursor-pointer list-none items-center gap-3 py-4 text-sm font-semibold hover:text-primary [&::-webkit-details-marker]:hidden">
+          <span className="text-text-muted">{questionIndex + 1}.</span>
+          <span className="min-w-0 flex-1">{question}</span>
+          <strong className="text-primary">{evaluation.score}%</strong>
+          <ChevronDown size={17} className="shrink-0 group-open:rotate-180" />
+        </summary>
+        <div className="mb-4 space-y-4">
+          <p className="rounded-xl bg-background p-4 text-sm leading-relaxed whitespace-pre-wrap text-text-secondary">{transcript || answer}</p>
+          <Feedback evaluation={evaluation} />
+        </div>
+      </details>)}
+  </Card>;
 }
 
-export function TextInterviewMode({ domains, recommended, reason, targetRole, academicStream }: InterviewDomainsData) {
-  const [domain, setDomain] = useState(recommended);
-  const [interviewId, setInterviewId] = useState('');
-  const [currentQuestion, setCurrentQuestion] = useState('');
+function Breakdown({ interview }: Pick<InterviewReview, 'interview'>) {
+  const recordedVideo = interview.type === 'video' && !interview.questions.length;
+  const metrics = Object.entries(interview.metrics).filter(([key]) =>
+    !recordedVideo || ['communication', 'clarity', 'confidence', 'structure'].includes(key));
+  return <Card>
+    <h2 className="mb-4 font-bold">Performance by area</h2>
+    <div className="space-y-4">
+      {metrics.map(([key, score]) => <div key={key}>
+        <div className="mb-1.5 flex justify-between gap-3 text-sm">
+          <span className="capitalize">{key.replace(/([A-Z])/g, ' $1')}</span><strong>{score}%</strong>
+        </div>
+        <Progress aria-label={key.replace(/([A-Z])/g, ' $1')} value={score} className="h-1.5" />
+      </div>)}
+    </div>
+  </Card>;
+}
+
+function Question({ interview, answers }: InterviewReview) {
+  const client = useQueryClient();
+  const refresh = useInterviewRefresh();
   const [answer, setAnswer] = useState('');
-  const [feedback, setFeedback] = useState<Record<string, unknown> | null>(null);
-  const [isComplete, setIsComplete] = useState(false);
-  const [metrics, setMetrics] = useState<Record<string, number>>({});
-  const [report, setReport] = useState<InterviewReport | null>(null);
-  const [loadingReport, setLoadingReport] = useState(false);
-
-  useEffect(() => {
-    setDomain(recommended);
-  }, [recommended]);
-
-  const { data: pastInterviews } = useQuery({
-    queryKey: ['interviews'],
-    queryFn: async () => (await interviewApi.getAll()).data.data,
-  });
-
-  const startMutation = useMutation({
-    mutationFn: () => interviewApi.start(domain, 'mock'),
-    onSuccess: (res) => {
-      const data = res.data.data;
-      setInterviewId(data.interview._id);
-      setCurrentQuestion(data.currentQuestion);
-      setFeedback(null);
-      setIsComplete(false);
-      toast.success('Text interview started!');
-    },
-    onError: (e) => toast.error(getErrorMessage(e)),
-  });
-
-  const answerMutation = useMutation({
-    mutationFn: () => interviewApi.answer(interviewId, answer),
-    onSuccess: (res) => {
-      const data = res.data.data;
-      setFeedback(data.evaluation);
-      setMetrics(data.interview.metrics);
-      setAnswer('');
-      if (data.isComplete) {
-        setIsComplete(true);
-        setCurrentQuestion('');
-        toast.success(`Interview complete! Score: ${data.interview.overallScore}%`);
-        setLoadingReport(true);
-        const completedId = data.interview._id ?? interviewId;
-        interviewApi.getReport(completedId).then((res) => {
-          setReport(res.data.data as InterviewReport);
-        }).catch((e) => {
-          toast.error(getErrorMessage(e));
-        }).finally(() => setLoadingReport(false));
-      } else {
-        setCurrentQuestion(data.nextQuestion);
+  const [recordingBusy, setRecordingBusy] = useState(false);
+  const [useGemini, setUseGemini] = useState(false);
+  const [review, setReview] = useState(false);
+  const index = interview.currentQuestionIndex;
+  const current = interview.questions[index];
+  const previous = answers.at(-1);
+  const voice = interview.type === 'voice';
+  const submit = useMutation({
+    mutationFn: async (text: string): Promise<InterviewReview> => {
+      try {
+        const { data } = (await interviewApi.answer(interview._id, text, index)).data;
+        const entry = { question: current, questionIndex: index, answer: text, evaluation: data.evaluation };
+        return { interview: data.interview, answers: [...answers, entry] };
+      } catch (error) {
+        const status = isAxiosError(error) ? error.response?.status : undefined;
+        if (status && status < 500 && status !== 409 && status !== 408) throw error;
+        // The server may already have saved this exact answer. Keep a conflicting draft for the student.
+        const saved: InterviewReview | undefined = await interviewApi.getReport(interview._id)
+          .then(res => res.data.data).catch(() => undefined);
+        if (saved && saved.interview.currentQuestionIndex > index &&
+            saved.answers.some(item => item.questionIndex === index && item.answer.trim() === text)) return saved;
+        throw error;
       }
     },
-    onError: (e) => toast.error(getErrorMessage(e)),
+    onSuccess(data) {
+      client.setQueryData<InterviewReview>(['practice', interview._id], data);
+      setAnswer('');
+      setReview(true);
+      if (data.interview.status === 'completed') refresh();
+      else void client.invalidateQueries({ queryKey: ['interviews'] });
+      window.scrollTo({ top: 0, behavior: 'instant' });
+    },
   });
-
-  return (
-    <div className="space-y-6">
-      {!interviewId && (
-        <Card>
-          <CardHeader><CardTitle>Select Interview Domain</CardTitle></CardHeader>
-          <CardContent className="space-y-6">
-            <DomainSelector
-              domains={domains}
-              value={domain}
-              recommended={recommended}
-              reason={reason}
-              targetRole={targetRole}
-              academicStream={academicStream}
-              onChange={setDomain}
-            />
-            <Button loading={startMutation.isPending} onClick={() => startMutation.mutate()}>
-              <MessageSquare className="mr-2 h-4 w-4" /> Start Text Interview
-            </Button>
-          </CardContent>
-        </Card>
-      )}
-
-      {interviewId && !isComplete && (
-        <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
-          <Card>
-            <CardHeader><CardTitle>Question</CardTitle></CardHeader>
-            <CardContent>
-              <Badge className="mb-3">{domainLabel(domains, domain)}</Badge>
-              <p className="text-lg">{currentQuestion}</p>
-              <textarea
-                className="mt-4 min-h-[150px] w-full rounded-xl border border-border bg-surface p-4 text-sm focus:border-primary focus:outline-none"
-                placeholder="Type your answer..."
-                value={answer}
-                onChange={(e) => setAnswer(e.target.value)}
-              />
-              <Button
-                className="mt-4"
-                disabled={!answer.trim()}
-                loading={answerMutation.isPending}
-                onClick={() => answerMutation.mutate()}
-              >
-                <Send className="mr-2 h-4 w-4" /> Submit Answer
-              </Button>
-            </CardContent>
-          </Card>
-
-          <Card>
-            <CardHeader><CardTitle>Live Feedback</CardTitle></CardHeader>
-            <CardContent>
-              {feedback ? (
-                <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="space-y-4">
-                  <div className="text-center">
-                    <p className="text-4xl font-bold text-primary">{(feedback as { score: number }).score}%</p>
-                    <p className="text-sm text-text-muted">Answer Score</p>
-                  </div>
-                  <p className="text-sm text-text-secondary">{(feedback as { feedback: string }).feedback}</p>
-                  <div className="space-y-2">
-                    {Object.entries(metrics).map(([key, val]) => (
-                      <div key={key}>
-                        <div className="flex justify-between text-xs">
-                          <span className="capitalize">{key.replace(/([A-Z])/g, ' $1')}</span>
-                          <span>{val}%</span>
-                        </div>
-                        <Progress value={val} className="h-1.5" />
-                      </div>
-                    ))}
-                  </div>
-                </motion.div>
-              ) : (
-                <p className="text-text-muted">Submit an answer to see feedback</p>
-              )}
-            </CardContent>
-          </Card>
+  const stale = isAxiosError(submit.error) && submit.error.response?.status === 409;
+  if (review && previous) return <div className="grid items-start gap-5 xl:grid-cols-[1.8fr_1fr]">
+    <Card className="space-y-5">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="text-xl font-bold">Feedback for answer {index}</h2>
+        <strong className="text-2xl text-primary">{previous.evaluation.score}%</strong>
+      </div>
+      <p className="font-medium">{previous.question}</p>
+      <blockquote className="rounded-xl bg-background p-4 text-sm leading-relaxed whitespace-pre-wrap">{previous.answer}</blockquote>
+      <Feedback evaluation={previous.evaluation} />
+      <Button className="rounded-full" onClick={() => setReview(false)}>Next question <ArrowRight size={16} /></Button>
+    </Card>
+    <Breakdown interview={interview} />
+  </div>;
+  return <div className="space-y-5">
+    <Card className="space-y-5">
+      <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
+        <span className="font-bold text-primary">Question {index + 1} of {interview.questions.length}</span>
+        <span className="text-text-muted">{index} submitted</span>
+      </div>
+      <Progress aria-label="Interview progress" value={index / interview.questions.length * 100} className="h-1.5" />
+      <h2 className="max-w-3xl text-xl leading-snug font-bold sm:text-2xl">{current}</h2>
+      <fieldset className="min-w-0" disabled={submit.isPending}>
+        {voice && !stale && <VoiceInterviewMode key={index} question={current} useGemini={useGemini} setUseGemini={setUseGemini}
+          busy={recordingBusy} setBusy={setRecordingBusy}
+          onTranscript={text => setAnswer(prev => (prev ? prev + ' ' : '') + text)} />}
+        <label className="text-sm font-semibold" htmlFor="answer">Your answer</label>
+        <textarea id="answer" readOnly={stale} value={answer} onChange={e => setAnswer(e.target.value)} maxLength={15000} rows={7}
+          placeholder="Explain your thinking and include a specific example."
+          className="mt-2 block w-full resize-y rounded-2xl border border-border bg-background p-4 text-base leading-relaxed text-text-primary" />
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
+          <span className="text-xs text-text-muted">{answer.trim() ? answer.trim().split(/\s+/).length : 0} words · Saved on submission</span>
+          <Button className="rounded-full" disabled={!answer.trim() || recordingBusy || stale} loading={submit.isPending}
+            onClick={() => submit.mutate(answer.trim())}><Send size={16} /> Submit answer</Button>
         </div>
-      )}
+      </fieldset>
+      {submit.isError && !stale && <p role="alert" className="text-sm text-warning">
+        {getErrorMessage(submit.error)} Your draft is still here. You can try submitting it again.
+      </p>}
+      {stale && <div role="alert" className="rounded-xl bg-warning/10 p-4 text-sm text-warning">
+        Another submission was saved. Copy any text you want to keep before reloading.
+        <button className="ml-2 font-semibold underline" onClick={() => window.location.reload()}>Reload session</button>
+      </div>}
+    </Card>
+    <Answers answers={answers} />
+  </div>;
+}
 
-      {isComplete && (
-        <div className="space-y-6">
-          {loadingReport ? (
-            <Card>
-              <CardContent className="py-12 text-center text-text-muted">Loading your report...</CardContent>
-            </Card>
-          ) : report ? (
-            <motion.div initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} className="space-y-6">
-              <Card className="border-success/30 bg-success/5">
-                <CardContent className="py-8 text-center">
-                  <CheckCircle2 className="mx-auto mb-3 h-12 w-12 text-success" />
-                  <h2 className="text-2xl font-bold">Interview Complete</h2>
-                  <CircularProgress value={report.interview.overallScore} size={100} className="mx-auto mt-4" />
-                  <p className="mt-2 text-lg font-semibold text-primary">{report.interview.overallScore}% Overall</p>
-                </CardContent>
-              </Card>
-
-              {report.interview.feedback && (
-                <Card>
-                  <CardHeader><CardTitle>Overall Review</CardTitle></CardHeader>
-                  <CardContent>
-                    <p className="whitespace-pre-line text-sm leading-relaxed text-text-secondary">
-                      {report.interview.feedback}
-                    </p>
-                  </CardContent>
-                </Card>
-              )}
-
-              <Card>
-                <CardHeader>
-                  <CardTitle className="flex items-center gap-2">
-                    <TrendingUp className="h-4 w-4 text-primary" />
-                    Performance Breakdown
-                  </CardTitle>
-                </CardHeader>
-                <CardContent className="space-y-3">
-                  {Object.entries(report.interview.metrics).map(([key, val]) => (
-                    <div key={key}>
-                      <div className="flex justify-between text-xs">
-                        <span className="capitalize">{key.replace(/([A-Z])/g, ' $1')}</span>
-                        <span>{val}%</span>
-                      </div>
-                      <Progress value={val} className="h-1.5" />
-                    </div>
-                  ))}
-                </CardContent>
-              </Card>
-
-              <Card>
-                <CardHeader><CardTitle>Answer-by-Answer Review</CardTitle></CardHeader>
-                <CardContent className="space-y-4">
-                  {report.answers.map((a, i) => (
-                    <div key={i} className="rounded-xl border border-border p-4">
-                      <p className="text-sm font-medium">Q{i + 1}: {a.question}</p>
-                      <p className="mt-2 text-sm text-text-muted">{a.answer}</p>
-                      <div className="mt-2 flex items-center justify-between">
-                        <span className="text-xs text-text-secondary">{a.feedback}</span>
-                        <Badge variant="success">{a.score}%</Badge>
-                      </div>
-                    </div>
-                  ))}
-                </CardContent>
-              </Card>
-            </motion.div>
-          ) : (
-            <Card>
-              <CardContent className="py-12 text-center">
-                <p className="text-2xl font-bold text-success">Interview Complete!</p>
-              </CardContent>
-            </Card>
-          )}
-
-          <div className="text-center">
-            <Button onClick={() => {
-              setInterviewId('');
-              setIsComplete(false);
-              setReport(null);
-            }}>
-              Start New Interview
-            </Button>
-          </div>
-        </div>
-      )}
-
-      {pastInterviews && pastInterviews.length > 0 && (
-        <Card>
-          <CardHeader><CardTitle>Past Interviews</CardTitle></CardHeader>
-          <CardContent className="space-y-2">
-            {pastInterviews.slice(0, 5).map((i) => (
-              <div key={i._id} className="flex items-center justify-between rounded-lg border border-border p-3">
-                <div>
-                  <Badge>{domainLabel(domains, i.domain)}</Badge>
-                  <span className="ml-2 text-sm text-text-muted">{i.type} · {i.status}</span>
-                </div>
-                <span className="font-bold text-primary">{i.overallScore}%</span>
-              </div>
-            ))}
-          </CardContent>
-        </Card>
-      )}
+export function PracticeSession({ id }: { id: string }) {
+  const session = useQuery({
+    queryKey: ['practice', id],
+    queryFn: async () => (await interviewApi.getReport(id)).data.data as InterviewReview,
+    refetchOnWindowFocus: false, refetchOnReconnect: false, retry: false,
+  });
+  const back = <Link to="/ai-interview" className="inline-flex items-center gap-2 text-sm font-semibold text-primary hover:underline">
+    <ArrowLeft size={16} /> All interviews
+  </Link>;
+  if (session.isLoading) return <PageSkeleton />;
+  if (!session.data) return <div>{back}<ErrorState message="Couldn’t open this interview." onRetry={() => session.refetch()} /></div>;
+  const { interview, answers } = session.data;
+  const complete = interview.status === 'completed';
+  const role = interview.liveMeta;
+  const mode = interview.type === 'mock' ? 'text' : interview.type === 'voice' ? 'voice' : 'video';
+  const restart = '/ai-interview?mode=' + mode + (role?.jobId ? '&jobId=' + role.jobId : '');
+  const title = role?.jobTitle || interview.domain.replaceAll('_', ' ').toUpperCase();
+  return <div className="mx-auto max-w-5xl space-y-5">
+    {back}
+    <div>
+      <h1 className="text-3xl font-bold">{complete ? 'Interview review' : title}</h1>
+      <p className="text-text-muted">{[complete && title, role?.companyName, mode[0].toUpperCase() + mode.slice(1) + ' interview'].filter(Boolean).join(' · ')}</p>
     </div>
-  );
+    {complete ? <>
+      <div className="grid gap-5 xl:grid-cols-[1.5fr_1fr]">
+        <Card className="space-y-5">
+          <div className="flex flex-wrap items-center gap-5">
+            <CircularProgress size={98} value={interview.overallScore} />
+            <div><h2 className="text-xl font-bold">Overall score</h2>
+              <p className="text-sm text-text-muted">{answers.length ? answers.length + ' questions reviewed' : 'Recorded video review'}</p></div>
+          </div>
+          <p className="text-sm leading-relaxed text-text-secondary">{interview.feedback}</p>
+          {!!interview.suggestions?.length && <p className="rounded-xl bg-primary/5 p-4 text-sm leading-relaxed">
+            <strong className="mb-1 block text-primary">Practice next</strong>{interview.suggestions[0]}</p>}
+          <div className="flex flex-wrap gap-2">
+            <Button asChild className="rounded-full"><Link to={restart}>Practice again <ArrowRight size={15} /></Link></Button>
+            <Button asChild variant="secondary" className="rounded-full"><Link to="/reports">View reports</Link></Button>
+          </div>
+        </Card>
+        <Breakdown interview={interview} />
+      </div>
+      <Answers answers={answers} />
+    </> : interview.status === 'in_progress' && ['mock', 'voice'].includes(interview.type)
+      ? <Question key={id} {...session.data} />
+      : <Card>This round can’t be resumed. <Link className="font-semibold text-primary" to={restart}>Set up another interview</Link></Card>}
+  </div>;
 }

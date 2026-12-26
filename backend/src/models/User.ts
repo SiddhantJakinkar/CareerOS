@@ -6,6 +6,7 @@ export interface IUser extends Document {
   password?: string;
   googleId?: string;
   role: 'user' | 'admin' | 'counselor';
+  assignedCollege?: string;
   isEmailVerified: boolean;
   emailVerificationToken?: string;
   emailVerificationExpires?: Date;
@@ -27,6 +28,7 @@ const userSchema = new Schema<IUser>(
     password: { type: String, select: false },
     googleId: { type: String, sparse: true, index: true },
     role: { type: String, enum: ['user', 'admin', 'counselor'], default: 'user', index: true },
+    assignedCollege: { type: String, trim: true, maxlength: 200 },
     isEmailVerified: { type: Boolean, default: false },
     emailVerificationToken: { type: String, select: false },
     emailVerificationExpires: { type: Date, select: false },

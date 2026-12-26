@@ -1,391 +1,198 @@
+import { useRef, useState } from 'react';
 import { Link, Navigate } from 'react-router-dom';
-import { motion } from 'framer-motion';
-import {
-  Sparkles,
-  ArrowRight,
-  FileText,
-  Briefcase,
-  Video,
-  Bot,
-  Target,
-  Code2,
-  Share2,
-  BarChart3,
-  GraduationCap,
-  Mic,
-  CheckCircle2,
-} from 'lucide-react';
-import { Button } from '@/components/ui/button';
-import { Badge } from '@/components/ui/badge';
+import * as Menu from '@radix-ui/react-dropdown-menu';
+import { ArrowLeft, ArrowRight, ArrowUpRight, ChevronDown, GraduationCap, Menu as MenuIcon, Play, Plus, Sparkles } from 'lucide-react';
+import { Brand } from '@/components/Brand';
 import { useAuthStore } from '@/store';
+import { ToolArt } from '@/components/ToolArt';
+import { ToolPreview } from './ToolPreview';
+import { tools } from './placementTools';
+import './landing.css';
 
-const fadeUp = {
-  initial: { opacity: 0, y: 24 },
-  animate: { opacity: 1, y: 0 },
-};
-
-const features = [
-  {
-    icon: FileText,
-    title: 'Resume & ATS Analyzer',
-    description: 'Upload your resume, get ATS scores, missing keywords, and AI-powered improvements tailored for Indian recruiters.',
-  },
-  {
-    icon: Briefcase,
-    title: 'Smart Job Discovery',
-    description: 'Browse internships and jobs across India with AI match scores based on your skills, stream, and preferences.',
-  },
-  {
-    icon: Video,
-    title: 'Live AI Mock Interview',
-    description: 'Real-time video interviews with camera and mic — dynamic questions, spoken feedback, and job-specific practice.',
-  },
-  {
-    icon: Bot,
-    title: 'Career Copilot',
-    description: 'Ask anything about placements, interviews, resumes, and career decisions with your personal AI mentor.',
-  },
-  {
-    icon: Target,
-    title: 'Skill Gap & Roadmaps',
-    description: 'See what skills you are missing for your target role and get a step-by-step learning roadmap.',
-  },
-  {
-    icon: Code2,
-    title: 'Assessments',
-    description: 'Stream-aware aptitude, domain, and personalized AI assessments for placement readiness.',
-  },
-  {
-    icon: Share2,
-    title: 'LinkedIn Optimizer',
-    description: 'Analyze your LinkedIn profile section by section with actionable suggestions to stand out.',
-  },
-  {
-    icon: BarChart3,
-    title: 'Application Tracker',
-    description: 'Track saved, applied, and interview-stage applications in one place with cover letter generation.',
-  },
+const pages = [
+  ['How it works', '#how-it-works'],
+  ['For colleges', '#colleges'],
+  ['FAQs', '#faq'],
 ];
+
+function Navigation({ preview }: { preview: (index: number) => void }) {
+  return (
+    <header className="flight-wrap flight-nav">
+      <Brand />
+      <nav aria-label="Main" className="flight-links">
+        <Menu.Root>
+          <Menu.Trigger>Features <ChevronDown size={15} /></Menu.Trigger>
+          <Menu.Content className="flight-menu" sideOffset={16} align="start">
+            {tools.map((tool, i) => <Menu.Item key={tool.name} onSelect={() => preview(i)}>
+              <ToolArt index={i} /> {tool.name}
+            </Menu.Item>)}
+          </Menu.Content>
+        </Menu.Root>
+        {pages.map(([name, href]) => <a key={href} href={href}>{name}</a>)}
+      </nav>
+      <div className="flight-actions">
+        <Link to="/login">Sign in</Link>
+        <Link to="/register" className="flight-button dark-ink">Get started <ArrowUpRight size={17} /></Link>
+        <Menu.Root>
+          <Menu.Trigger aria-label="Open menu" className="mobile-toggle"><MenuIcon size={23} /></Menu.Trigger>
+          <Menu.Content className="flight-menu" align="end" sideOffset={12}>
+            {[['Features', '#features'], ...pages].map(([name, href]) =>
+              <Menu.Item key={href} asChild><a href={href}>{name}</a></Menu.Item>)}
+            <Menu.Item asChild><Link to="/register">Get started <ArrowUpRight size={16} /></Link></Menu.Item>
+          </Menu.Content>
+        </Menu.Root>
+      </div>
+    </header>
+  );
+}
+
+function Toolkit({ preview }: { preview: (index: number) => void }) {
+  const track = useRef<HTMLDivElement>(null);
+  const [limits, setLimits] = useState({ start: true, end: false });
+
+  function slide(direction: number) {
+    const row = track.current;
+    if (!row) return;
+    const distance = row.children[1].getBoundingClientRect().left - row.children[0].getBoundingClientRect().left;
+    row.scrollBy({ left: distance * direction });
+  }
+
+  return (
+    <section id="features" className="flight-wrap toolkit" aria-labelledby="tool-heading">
+      <div className="flex items-center justify-between gap-2">
+        <h2 id="tool-heading">Your placement toolkit</h2>
+        <div className="flex gap-2.5">
+          <button className="circle-control" aria-label="Previous tools" disabled={limits.start} onClick={() => slide(-1)}><ArrowLeft size={19} /></button>
+          <button className="circle-control" aria-label="Next tools" disabled={limits.end} onClick={() => slide(1)}><ArrowRight size={19} /></button>
+        </div>
+      </div>
+      <div className="tool-row" ref={track} onScroll={({ currentTarget: row }) => {
+        setLimits({ start: row.scrollLeft <= 1, end: row.scrollLeft + row.clientWidth >= row.scrollWidth - 1 });
+      }}>
+        {tools.map(({ name, copy, color }, i) =>
+          <button key={name} className="tool-card" style={{ backgroundColor: color }} onClick={() => preview(i)} aria-haspopup="dialog">
+            <span className="tool-link"><ArrowUpRight size={19} /></span>
+            <ToolArt index={i} />
+            <strong>{name}</strong>
+            <span>{copy}</span>
+          </button>)}
+      </div>
+    </section>
+  );
+}
 
 const steps = [
-  {
-    step: '01',
-    title: 'Build your profile',
-    description: 'Complete onboarding with your academic stream, skills, and target role so CareerOS personalizes everything.',
-  },
-  {
-    step: '02',
-    title: 'Prepare with AI',
-    description: 'Analyze your resume, practice live interviews, and close skill gaps before you apply.',
-  },
-  {
-    step: '03',
-    title: 'Land your role',
-    description: 'Apply to matched jobs, track applications, and use insights to ace real interviews.',
-  },
+  { name: 'Sharpen your resume', copy: 'Add your skills and upload your resume. Use the feedback to make each project count.', index: 0 },
+  { name: 'Find the right roles', copy: 'Explore internships and jobs based on your profile, then save the ones you want to pursue.', index: 2 },
+  { name: 'Practice for your interview', copy: 'Choose a role, answer mock interview questions and see where you can improve.', index: 1 },
 ];
 
-const highlights = [
-  'India-focused job feeds & placement workflows',
-  'Live mock interviews like real screening rounds',
-  'Job-specific interview practice from any listing',
-  'Placement Cell dashboard for counselors',
+function HowItWorks() {
+  const [active, setActive] = useState(0);
+  const { Example, name, color } = tools[steps[active].index];
+  return (
+    <section id="how-it-works" className="flight-wrap flight-guide">
+      <div>
+        <h2>How it works</h2>
+        {steps.map(({ name, copy }, i) => <div key={name} className="guide-step">
+          <button onClick={() => setActive(i)} aria-expanded={active === i} aria-controls={'step-' + i}>
+            <span>0{i + 1}</span>{name}<ArrowRight size={19} />
+          </button>
+          <p hidden={i !== active} id={'step-' + i}>{copy}</p>
+        </div>)}
+      </div>
+      <div className="guide-example" style={{ backgroundColor: color }}>
+        <div className="tool-example bg-white">
+          <div className="flex items-center gap-2 text-sm font-medium text-text-muted">
+            <ToolArt index={steps[active].index} /> {name} · Example
+          </div>
+          <Example />
+        </div>
+      </div>
+    </section>
+  );
+}
+
+const questions = [
+  ['Who is CareerOS for?', 'CareerOS helps students and recent graduates in India prepare for campus placements, internships and their first full-time roles. You can get started independently of your college.'],
+  ['What do I need to start?', 'Create an account with your name, email and password. Add your academic stream, skills and career interests to personalize your dashboard. You can upload a resume later.'],
+  ['What does an ATS score mean?', 'An applicant tracking system (ATS) helps recruiters process resumes. Your score highlights areas to review, such as missing skills or unclear experience. It cannot predict a hiring decision.'],
+  ['Can I practice for a specific job?', 'Yes. Open a job listing to practice for that role, or start a mock interview from the interview page.'],
+  ['Where can I track my progress?', 'Your dashboard brings together resume feedback, assessment scores and interview performance. Open Applications to keep track of individual roles.'],
 ];
 
 export default function LandingPage() {
   const { isAuthenticated, user } = useAuthStore();
+  const [demo, setDemo] = useState<number | null>(null);
+  const opener = useRef<HTMLElement | null>(null);
+  const preview = (index: number) => {
+    const active = document.activeElement;
+    opener.current = active?.getAttribute('role') === 'menuitem'
+      ? document.querySelector('.flight-links button')
+      : active instanceof HTMLElement ? active : null;
+    setDemo(index);
+  };
 
   if (isAuthenticated) {
     return <Navigate to={user?.onboardingCompleted ? '/dashboard' : '/onboarding'} replace />;
   }
 
   return (
-    <div className="min-h-screen bg-background text-text-primary">
-      <div className="pointer-events-none fixed inset-0 overflow-hidden">
-        <div className="absolute -left-32 top-0 h-[28rem] w-[28rem] rounded-full bg-primary/20 blur-[120px]" />
-        <div className="absolute -right-32 top-40 h-[24rem] w-[24rem] rounded-full bg-secondary/15 blur-[120px]" />
-      </div>
-
-      <header className="relative z-10 border-b border-border/60 bg-background/80 backdrop-blur-xl">
-        <div className="mx-auto flex max-w-6xl items-center justify-between px-4 py-4 sm:px-6">
-          <Link to="/" className="flex items-center gap-2.5">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-primary/20">
-              <Sparkles className="h-5 w-5 text-primary" />
-            </div>
-            <span className="text-lg font-bold tracking-tight">CareerOS</span>
-          </Link>
-
-          <nav className="hidden items-center gap-8 text-sm text-text-secondary md:flex">
-            <a href="#features" className="transition-colors hover:text-text-primary">
-              Features
-            </a>
-            <a href="#how-it-works" className="transition-colors hover:text-text-primary">
-              How it works
-            </a>
-            <a href="#interview" className="transition-colors hover:text-text-primary">
-              AI Interview
-            </a>
-          </nav>
-
-          <div className="flex items-center gap-2 sm:gap-3">
-            <Button variant="ghost" size="sm" asChild>
-              <Link to="/login">Sign in</Link>
-            </Button>
-            <Button size="sm" asChild>
-              <Link to="/register">
-                Get started
-                <ArrowRight className="ml-1.5 h-4 w-4" />
-              </Link>
-            </Button>
+    <div className="public-page landing">
+      <div className="flight-hero">
+        <Navigation preview={preview} />
+        <div className="flight-wrap flight-copy">
+          <span className="flight-badge"><Sparkles size={16} /> AI-powered placement copilot</span>
+          <h1>Your career,<br />ready for <em>takeoff.</em></h1>
+          <p>Build a stronger resume, practice interviews, and discover jobs that match your skills. All in one place.</p>
+          <div className="hero-actions">
+            <Link to="/register" className="flight-button">Get started free <ArrowRight size={19} /></Link>
+            <button className="flight-button watch" onClick={() => preview(0)} aria-haspopup="dialog">
+              <Play size={16} fill="currentColor" /> View demo
+            </button>
           </div>
         </div>
-      </header>
-
-      <main className="relative z-10">
-        <section className="mx-auto max-w-6xl px-4 pb-20 pt-16 sm:px-6 sm:pt-24">
-          <div className="grid items-center gap-12 lg:grid-cols-2 lg:gap-16">
-            <motion.div {...fadeUp} transition={{ duration: 0.5 }}>
-              <Badge variant="secondary" className="mb-5">
-                AI Placement Copilot for Indian Students
-              </Badge>
-              <h1 className="text-4xl font-bold leading-[1.1] tracking-tight sm:text-5xl lg:text-6xl">
-                Your career operating system for{' '}
-                <span className="bg-gradient-to-r from-primary to-secondary bg-clip-text text-transparent">
-                  placements
-                </span>
-              </h1>
-              <p className="mt-6 max-w-xl text-lg leading-relaxed text-text-secondary">
-                CareerOS combines resume intelligence, job matching, live AI interviews, skill
-                roadmaps, and application tracking — built for students and freshers targeting
-                internships and first jobs in India.
-              </p>
-              <div className="mt-8 flex flex-wrap gap-3">
-                <Button size="lg" asChild>
-                  <Link to="/register">
-                    Start free
-                    <ArrowRight className="ml-2 h-4 w-4" />
-                  </Link>
-                </Button>
-                <Button size="lg" variant="secondary" asChild>
-                  <Link to="/login">I already have an account</Link>
-                </Button>
-              </div>
-              <ul className="mt-8 grid gap-2 sm:grid-cols-2">
-                {highlights.map((item) => (
-                  <li key={item} className="flex items-start gap-2 text-sm text-text-secondary">
-                    <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-success" />
-                    {item}
-                  </li>
-                ))}
-              </ul>
-            </motion.div>
-
-            <motion.div
-              initial={{ opacity: 0, scale: 0.96 }}
-              animate={{ opacity: 1, scale: 1 }}
-              transition={{ duration: 0.55, delay: 0.1 }}
-              className="glass-card overflow-hidden p-1"
-            >
-              <div className="rounded-[18px] bg-surface p-5 sm:p-6">
-                <div className="mb-4 flex items-center justify-between">
-                  <div>
-                    <p className="text-xs font-medium uppercase tracking-wider text-text-muted">
-                      Placement readiness
-                    </p>
-                    <p className="mt-1 text-2xl font-bold text-primary">78%</p>
-                  </div>
-                  <Badge variant="success">On track</Badge>
-                </div>
-                <div className="space-y-3">
-                  {[
-                    { label: 'ATS Resume Score', value: 82 },
-                    { label: 'Interview Practice', value: 74 },
-                    { label: 'Job Match', value: 86 },
-                    { label: 'Coding Readiness', value: 69 },
-                  ].map((stat) => (
-                    <div key={stat.label}>
-                      <div className="mb-1 flex justify-between text-xs">
-                        <span className="text-text-secondary">{stat.label}</span>
-                        <span className="font-medium">{stat.value}%</span>
-                      </div>
-                      <div className="h-2 overflow-hidden rounded-full bg-surface-hover">
-                        <div
-                          className="h-full rounded-full bg-gradient-to-r from-primary to-secondary"
-                          style={{ width: `${stat.value}%` }}
-                        />
-                      </div>
-                    </div>
-                  ))}
-                </div>
-                <div className="mt-5 rounded-xl border border-primary/20 bg-primary/5 p-4">
-                  <div className="flex items-center gap-2 text-sm font-medium text-primary">
-                    <Bot className="h-4 w-4" />
-                    Career Copilot
-                  </div>
-                  <p className="mt-2 text-sm text-text-secondary">
-                    &ldquo;Your React fundamentals are strong. Practice 2 system design questions
-                    before your TCS interview next week.&rdquo;
-                  </p>
-                </div>
-              </div>
-            </motion.div>
+      </div>
+      <main>
+        <Toolkit preview={preview} />
+        <HowItWorks />
+        <section className="flight-wrap college-block" id="colleges">
+          <div>
+            <div className="mb-5 flex items-center gap-2 text-sm font-medium text-blue-200"><GraduationCap size={22} /> For colleges</div>
+            <h2>Support your students<br />through placement season.</h2>
+            <p>Use the placement cell dashboard to follow student readiness, spot skill gaps and plan the next coaching session.</p>
+            <Link to="/login" className="flight-button">Counselor sign in <ArrowUpRight size={18} /></Link>
+          </div>
+          <div className="college-chart">
+            <p className="mb-5 flex items-center justify-between gap-3 font-bold">Student readiness <span className="text-xs font-medium text-blue-200">Sample</span></p>
+            {['Resume', 'Assessment', 'Interview'].map((label, i) => {
+              const value = [84, 72, 65][i] + '%';
+              return <div key={label}>
+                <div className="mb-2 flex justify-between text-sm"><span>{label}</span>{value}</div>
+                <div className="h-2 rounded-full bg-white/15"><div className="h-full rounded-full bg-blue-300" style={{ width: value }} /></div>
+              </div>;
+            })}
           </div>
         </section>
-
-        <section id="features" className="border-y border-border/60 bg-background-secondary/50 py-20">
-          <div className="mx-auto max-w-6xl px-4 sm:px-6">
-            <motion.div
-              {...fadeUp}
-              viewport={{ once: true }}
-              whileInView="animate"
-              initial="initial"
-              className="mx-auto max-w-2xl text-center"
-            >
-              <h2 className="text-3xl font-bold sm:text-4xl">Everything you need to get placed</h2>
-              <p className="mt-4 text-text-secondary">
-                One platform from resume to offer letter — powered by Gemini AI and built for the
-                Indian placement journey.
-              </p>
-            </motion.div>
-
-            <div className="mt-14 grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
-              {features.map((feature, i) => (
-                <motion.div
-                  key={feature.title}
-                  initial={{ opacity: 0, y: 20 }}
-                  whileInView={{ opacity: 1, y: 0 }}
-                  viewport={{ once: true }}
-                  transition={{ delay: i * 0.05 }}
-                  className="glass-card group p-5 transition-transform hover:-translate-y-1"
-                >
-                  <div className="mb-4 flex h-11 w-11 items-center justify-center rounded-xl bg-primary/15 text-primary transition-colors group-hover:bg-primary/25">
-                    <feature.icon className="h-5 w-5" />
-                  </div>
-                  <h3 className="font-semibold">{feature.title}</h3>
-                  <p className="mt-2 text-sm leading-relaxed text-text-secondary">
-                    {feature.description}
-                  </p>
-                </motion.div>
-              ))}
-            </div>
-          </div>
-        </section>
-
-        <section id="interview" className="py-20">
-          <div className="mx-auto max-w-6xl px-4 sm:px-6">
-            <div className="glass-card grid overflow-hidden lg:grid-cols-2">
-              <div className="border-b border-border p-8 sm:p-10 lg:border-b-0 lg:border-r">
-                <Badge className="mb-4">Flagship feature</Badge>
-                <h2 className="text-3xl font-bold">Practice like it&apos;s the real interview</h2>
-                <p className="mt-4 text-text-secondary">
-                  Our live AI mock interview uses your camera and microphone — the AI speaks
-                  questions aloud, listens to your answers, gives feedback, and moves on automatically.
-                  Practice for a specific job directly from the job listing.
-                </p>
-                <ul className="mt-6 space-y-3 text-sm text-text-secondary">
-                  <li className="flex items-center gap-2">
-                    <Video className="h-4 w-4 text-primary" /> Live video + speech recognition
-                  </li>
-                  <li className="flex items-center gap-2">
-                    <Mic className="h-4 w-4 text-primary" /> Text, voice, and video interview modes
-                  </li>
-                  <li className="flex items-center gap-2">
-                    <Briefcase className="h-4 w-4 text-primary" /> Job-specific question generation
-                  </li>
-                  <li className="flex items-center gap-2">
-                    <BarChart3 className="h-4 w-4 text-primary" /> Overall review with focus areas
-                  </li>
-                </ul>
-              </div>
-              <div className="flex flex-col justify-center bg-gradient-to-br from-primary/10 to-secondary/10 p-8 sm:p-10">
-                <p className="text-sm font-medium uppercase tracking-wider text-text-muted">
-                  Sample interviewer
-                </p>
-                <p className="mt-4 text-lg leading-relaxed">
-                  &ldquo;Tell me about a project where you had to learn a new technology quickly.
-                  What was your approach and what would you do differently?&rdquo;
-                </p>
-                <div className="mt-6 flex items-center gap-3">
-                  <div className="flex h-10 w-10 items-center justify-center rounded-full bg-error/20">
-                    <span className="h-2.5 w-2.5 animate-pulse rounded-full bg-error" />
-                  </div>
-                  <span className="text-sm text-text-muted">Listening to your answer…</span>
-                </div>
-              </div>
-            </div>
-          </div>
-        </section>
-
-        <section id="how-it-works" className="border-t border-border/60 bg-background-secondary/50 py-20">
-          <div className="mx-auto max-w-6xl px-4 sm:px-6">
-            <div className="mx-auto max-w-2xl text-center">
-              <h2 className="text-3xl font-bold sm:text-4xl">How CareerOS works</h2>
-              <p className="mt-4 text-text-secondary">
-                Go from confused fresher to interview-ready in three clear steps.
-              </p>
-            </div>
-            <div className="mt-14 grid gap-6 md:grid-cols-3">
-              {steps.map((item, i) => (
-                <motion.div
-                  key={item.step}
-                  initial={{ opacity: 0, y: 16 }}
-                  whileInView={{ opacity: 1, y: 0 }}
-                  viewport={{ once: true }}
-                  transition={{ delay: i * 0.08 }}
-                  className="relative rounded-2xl border border-border bg-surface p-6"
-                >
-                  <span className="text-4xl font-bold text-primary/30">{item.step}</span>
-                  <h3 className="mt-3 text-lg font-semibold">{item.title}</h3>
-                  <p className="mt-2 text-sm leading-relaxed text-text-secondary">
-                    {item.description}
-                  </p>
-                </motion.div>
-              ))}
-            </div>
-          </div>
-        </section>
-
-        <section className="py-20">
-          <div className="mx-auto max-w-6xl px-4 sm:px-6">
-            <div className="relative overflow-hidden rounded-3xl border border-primary/30 bg-gradient-to-br from-primary/20 via-surface to-secondary/10 px-6 py-14 text-center sm:px-12">
-              <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_top,rgba(79,124,255,0.15),transparent_55%)]" />
-              <div className="relative">
-                <GraduationCap className="mx-auto h-10 w-10 text-primary" />
-                <h2 className="mt-4 text-3xl font-bold sm:text-4xl">
-                  Ready to level up your placement prep?
-                </h2>
-                <p className="mx-auto mt-4 max-w-xl text-text-secondary">
-                  Join CareerOS and get AI-powered guidance from your first resume draft to your
-                  final interview round.
-                </p>
-                <div className="mt-8 flex flex-wrap justify-center gap-3">
-                  <Button size="lg" asChild>
-                    <Link to="/register">
-                      Create free account
-                      <ArrowRight className="ml-2 h-4 w-4" />
-                    </Link>
-                  </Button>
-                  <Button size="lg" variant="secondary" asChild>
-                    <Link to="/login">Sign in</Link>
-                  </Button>
-                </div>
-              </div>
-            </div>
+        <section className="flight-wrap flight-faq" id="faq">
+          <h2>Frequently asked<br /> questions</h2>
+          <div>
+            {questions.map(([q, a]) => <details key={q}>
+              <summary>{q}<Plus size={18} /></summary>
+              <p>{a}</p>
+            </details>)}
           </div>
         </section>
       </main>
-
-      <footer className="relative z-10 border-t border-border py-10">
-        <div className="mx-auto flex max-w-6xl flex-col items-center justify-between gap-4 px-4 sm:flex-row sm:px-6">
-          <div className="flex items-center gap-2 text-sm text-text-muted">
-            <Sparkles className="h-4 w-4 text-primary" />
-            <span>CareerOS — AI Placement Copilot</span>
-          </div>
-          <p className="text-sm text-text-muted">
-            Built for students & freshers in India
-          </p>
+      <footer>
+        <div className="flight-wrap">
+          <Brand />
+          <a href="#features">Features</a>
+          <Link to="/login">Sign in</Link>
+          <Link to="/register" className="flight-button">Get started <ArrowRight size={16} /></Link>
         </div>
       </footer>
+      <ToolPreview index={demo} onChange={setDemo} onClose={() => opener.current?.focus({ preventScroll: true })} />
     </div>
   );
 }

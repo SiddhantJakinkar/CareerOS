@@ -1,3 +1,5 @@
+import { trusted } from 'mongoose';
+import { scoreAnswer } from './interviewScoring.js';
 import { Interview, type IInterview, type ILiveInterviewMeta } from '../models/Interview.js';
 import { InterviewAnswer } from '../models/InterviewAnswer.js';
 import { InterviewInvite } from '../models/InterviewInvite.js';
@@ -23,10 +25,6 @@ import { transcribeAudio } from '../ai/whisper.service.js';
 
 const DOMAIN_LABELS_MAP = DOMAIN_LABELS;
 
-function averageMetric(current: number, next: number): number {
-  return Math.round((current + next) / 2) || next;
-}
-
 function isMeaningfulAnswer(text: string): boolean {
   const cleaned = text.trim().replace(/\s+/g, ' ');
   return cleaned.length >= 8 && !/^(um+|uh+|hmm+|\.+)$/i.test(cleaned);
@@ -48,15 +46,18 @@ function jobContextFromMeta(
   };
 }
 
-export async function resolveInvite(token: string) {
-  const invite = await InterviewInvite.findOne({ token });
+async function loadInvite(token: string) {
+  const invite = await InterviewInvite.findOne({ token }, '+attemptId');
   if (!invite) throw new AppError('Interview link is invalid or expired', 404);
-  if (invite.status === 'used') throw new AppError('This interview link has already been used', 400);
-  if (invite.expiresAt < new Date()) {
-    invite.status = 'expired';
-    await invite.save();
+  if (invite.status === 'expired' || invite.expiresAt <= new Date()) {
     throw new AppError('This interview link has expired', 410);
   }
+  return invite;
+}
+
+export async function resolveInvite(token: string) {
+  const invite = await loadInvite(token);
+  if (invite.status === 'used') throw new AppError('This interview link has already been used', 409);
   return invite;
 }
 
@@ -65,11 +66,12 @@ export async function startLiveInterview(
   options: {
     domain?: InterviewDomainId;
     inviteToken?: string;
+    attemptId?: string;
     jobId?: string;
     jobTitle?: string;
     companyName?: string;
   }
-): Promise<{ interview: IInterview; currentQuestion: string; config: typeof LIVE_INTERVIEW_CONFIG }> {
+): Promise<{ interview: IInterview; currentQuestion: string; config: typeof LIVE_INTERVIEW_CONFIG; recovered?: boolean }> {
   let domain = options.domain;
   let jobTitle = options.jobTitle;
   let companyName = options.companyName;
@@ -81,7 +83,21 @@ export async function startLiveInterview(
   let inviteId;
 
   if (options.inviteToken) {
-    const invite = await resolveInvite(options.inviteToken);
+    const invite = await loadInvite(options.inviteToken);
+    if (invite.status === 'used') {
+      // A dropped response may hide a committed claim. Only the original start can recover it.
+      if (options.attemptId && invite.attemptId === options.attemptId &&
+          invite.usedBy?.toString() === userId && invite.interviewId) {
+        const saved = await Interview.findOne({
+          _id: invite.interviewId, userId, 'liveMeta.inviteId': invite._id,
+          type: 'live', status: 'in_progress', currentQuestionIndex: 0,
+        });
+        if (saved?.questions[0]) {
+          return { interview: saved, currentQuestion: saved.questions[0], config: LIVE_INTERVIEW_CONFIG, recovered: true };
+        }
+      }
+      throw new AppError('This interview link has already been used', 409);
+    }
     domain = invite.domain;
     jobTitle = invite.jobTitle;
     companyName = invite.companyName;
@@ -117,7 +133,7 @@ export async function startLiveInterview(
 
   const firstQuestion = await generateLiveInterviewQuestion(userId, domainLabel, [], jobContext);
 
-  const interview = await Interview.create({
+  const interview = new Interview({
     userId,
     type: 'live',
     domain,
@@ -138,11 +154,18 @@ export async function startLiveInterview(
   });
 
   if (options.inviteToken && inviteId) {
-    await InterviewInvite.findByIdAndUpdate(inviteId, {
-      status: 'used',
-      usedBy: userId,
-      interviewId: interview._id,
+    // The question is generated outside the transaction, so a retry never calls the AI twice.
+    await Interview.db.transaction(async session => {
+      const claim = await InterviewInvite.updateOne(
+        { _id: inviteId, status: 'active', expiresAt: trusted({ $gt: new Date() }) },
+        { $set: { status: 'used', usedBy: userId, interviewId: interview._id, attemptId: options.attemptId } },
+        { session }
+      );
+      if (!claim.modifiedCount) throw new AppError('This interview link was already used or expired.', 409);
+      await interview.save({ session });
     });
+  } else {
+    await interview.save();
   }
 
   return {
@@ -156,6 +179,7 @@ export async function processLiveTurn(
   userId: string,
   interviewId: string,
   options: {
+    questionIndex: number;
     transcript?: string;
     skipped?: boolean;
     silenceTimeout?: boolean;
@@ -178,10 +202,14 @@ export async function processLiveTurn(
     userId,
     type: 'live',
     status: 'in_progress',
-  });
+  }).select('+practiceAnswers');
   if (!interview) throw new AppError('Live interview not found or already completed', 404);
 
-  const question = interview.questions[interview.currentQuestionIndex];
+  const questionIndex = interview.currentQuestionIndex;
+  if (options.questionIndex !== questionIndex) {
+    throw new AppError('This answer has already been submitted.', 409);
+  }
+  const question = interview.questions[questionIndex];
   const domainLabel = DOMAIN_LABELS_MAP[interview.domain as InterviewDomainId] ?? interview.domain;
   const maxQ = interview.liveMeta?.maxQuestions ?? LIVE_INTERVIEW_CONFIG.maxQuestions;
   const profile = await Profile.findOne({ userId });
@@ -192,12 +220,11 @@ export async function processLiveTurn(
 
   let transcript = (options.transcript ?? '').trim();
 
-  if (!transcript && options.audioBuffer && options.audioMime) {
-    try {
-      transcript = await transcribeAudio(options.audioBuffer, options.audioMime);
-    } catch {
-      transcript = '';
-    }
+  if (!transcript && options.audioBuffer && options.audioMime && !options.skipped && !options.silenceTimeout) {
+    transcript = (await transcribeAudio(options.audioBuffer, options.audioMime)).trim();
+  }
+  if (!transcript && !(options.skipped || options.silenceTimeout || options.afterRetry)) {
+    throw new AppError('No speech detected. Please record your answer again.', 400);
   }
 
   const skipped =
@@ -219,7 +246,7 @@ export async function processLiveTurn(
     evaluation = await evaluateInterviewAnswer(userId, question, transcript, domainLabel, jobContext);
   }
 
-  await InterviewAnswer.create({
+  const answer = {
     interviewId: interview._id,
     userId,
     questionIndex: interview.currentQuestionIndex,
@@ -233,27 +260,13 @@ export async function processLiveTurn(
       strengths: evaluation.strengths,
       improvements: evaluation.improvements,
     },
-  });
+  };
+  const embedded = interview.practiceAnswers ?? [];
+  const earlier = embedded.length < questionIndex
+    ? await InterviewAnswer.find({ userId, interviewId }).sort({ questionIndex: 1 }).lean() : [];
+  const allAnswers = [...earlier, ...embedded, answer];
 
-  if (!skipped) {
-    interview.metrics.technicalKnowledge = averageMetric(
-      interview.metrics.technicalKnowledge,
-      evaluation.technicalKnowledge
-    );
-    interview.metrics.communication = averageMetric(
-      interview.metrics.communication,
-      evaluation.communication
-    );
-    interview.metrics.confidence = averageMetric(
-      interview.metrics.confidence,
-      evaluation.confidence
-    );
-    interview.metrics.problemSolving = averageMetric(
-      interview.metrics.problemSolving,
-      evaluation.problemSolving
-    );
-    interview.metrics.clarity = averageMetric(interview.metrics.clarity, evaluation.clarity);
-  }
+  scoreAnswer(interview, evaluation, skipped);
 
   interview.currentQuestionIndex += 1;
   const answeredCount = interview.currentQuestionIndex;
@@ -262,10 +275,7 @@ export async function processLiveTurn(
   let nextQuestion: string | null = null;
 
   if (!isComplete) {
-    const priorAnswers = await InterviewAnswer.find({ interviewId: interview._id }).sort({
-      questionIndex: 1,
-    });
-    const history = priorAnswers.map((a) => ({
+    const history = allAnswers.map((a) => ({
       question: a.question,
       answer: a.answer,
       skipped: a.evaluation.score === 0 && a.answer === '(no answer)',
@@ -278,24 +288,7 @@ export async function processLiveTurn(
     interview.status = 'completed';
     interview.completedAt = new Date();
 
-    const allAnswers = await InterviewAnswer.find({ interviewId: interview._id }).sort({
-      questionIndex: 1,
-    });
-    const answeredOnly = allAnswers.filter((a) => a.evaluation.score > 0).length;
-
-    if (answeredOnly > 0) {
-      interview.overallScore = Math.round(
-        (interview.metrics.technicalKnowledge +
-          interview.metrics.communication +
-          interview.metrics.confidence +
-          interview.metrics.problemSolving +
-          interview.metrics.clarity) /
-          5
-      );
-    } else {
-      interview.overallScore = 0;
-    }
-
+    const answeredOnly = interview.scoreTotals?.count ?? 0;
     let overallReview;
 
     try {
@@ -322,10 +315,26 @@ export async function processLiveTurn(
     interview.focusAreas = overallReview.focusAreas;
   }
 
-  await interview.save();
+  const saved = await Interview.findOneAndUpdate(
+    { _id: interview._id, userId, status: 'in_progress', currentQuestionIndex: questionIndex },
+    {
+      $inc: { currentQuestionIndex: 1 },
+      $push: { practiceAnswers: answer },
+      $set: {
+        questions: interview.questions, metrics: interview.metrics, scoreTotals: interview.scoreTotals,
+        ...(isComplete && {
+          status: 'completed', completedAt: interview.completedAt, overallScore: interview.overallScore,
+          feedback: interview.feedback, suggestions: interview.suggestions,
+          strengths: interview.strengths, focusAreas: interview.focusAreas,
+        }),
+      },
+    },
+    { new: true, runValidators: true }
+  );
+  if (!saved) throw new AppError('Another turn was saved for this question.', 409);
 
   return {
-    interview,
+    interview: saved,
     evaluation,
     transcript,
     nextQuestion,

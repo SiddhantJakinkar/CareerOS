@@ -1,4 +1,5 @@
 import { Request, Response, NextFunction } from 'express';
+import { Sentry } from '../config/sentry.js';
 import { logger } from '../utils/logger.js';
 
 export class AppError extends Error {
@@ -27,6 +28,7 @@ export function errorHandler(
     return;
   }
 
+  if (Sentry.isInitialized()) Sentry.captureException(err);
   logger.error('Unhandled error', { error: err.message, stack: err.stack });
 
   const isDev = process.env.NODE_ENV !== 'production';

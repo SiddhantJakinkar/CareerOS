@@ -1,6 +1,5 @@
 import { Interview } from '../models/Interview.js';
 import { Report } from '../models/Report.js';
-import { Profile } from '../models/Profile.js';
 import {
   createNotification,
   updatePlacementReadiness,
@@ -20,11 +19,11 @@ export async function finalizeInterview(
   const domainLabel =
     DOMAIN_LABELS_MAP[interview.domain as InterviewDomainId] ?? interview.domain;
   const title =
-    interview.type === 'live' && interview.liveMeta?.jobTitle
+    interview.liveMeta?.jobTitle
       ? interview.liveMeta.companyName
         ? `${interview.liveMeta.companyName} — ${interview.liveMeta.jobTitle}`
         : interview.liveMeta.jobTitle
-      : interview.type === 'live' && interview.liveMeta?.companyName
+      : interview.liveMeta?.companyName
         ? `${interview.liveMeta.companyName} — ${domainLabel} Interview`
         : `${domainLabel} Interview Report`;
 
@@ -43,13 +42,12 @@ export async function finalizeInterview(
     score: interview.overallScore,
   });
 
-  await Profile.findOneAndUpdate({ userId }, { interviewScore: interview.overallScore });
   await updatePlacementReadiness(userId);
   await createNotification(
     userId,
     notificationTitle,
     `Your score: ${interview.overallScore}%`,
     'interview',
-    '/ai-interview?mode=video'
+    '/ai-interview?session=' + interview._id.toString()
   );
 }

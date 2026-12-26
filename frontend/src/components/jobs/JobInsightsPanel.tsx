@@ -41,7 +41,8 @@ function Section({
   return (
     <Card>
       <button
-        className="flex w-full items-center justify-between p-4 text-left"
+        className="flex w-full items-center justify-between gap-2 text-left"
+        aria-expanded={open}
         onClick={onToggle}
       >
         <div className="flex items-center gap-3">
@@ -129,7 +130,7 @@ export function JobInsightsPanel({ job }: JobInsightsPanelProps) {
           <Button
             onClick={() => researchMutation.mutate()}
             loading={researchMutation.isPending}
-            className="w-full"
+            className="h-auto min-h-12 w-full px-3 whitespace-normal"
           >
             Research {job.company}
           </Button>
@@ -188,7 +189,7 @@ export function JobInsightsPanel({ job }: JobInsightsPanelProps) {
           <Button
             onClick={() => salaryMutation.mutate()}
             loading={salaryMutation.isPending}
-            className="w-full"
+            className="h-auto min-h-12 w-full px-3 whitespace-normal"
           >
             Predict Salary for This Role
           </Button>
@@ -216,7 +217,7 @@ export function JobInsightsPanel({ job }: JobInsightsPanelProps) {
       </Section>
 
       <Section
-        title="Auto Apply Assistant"
+        title="Application checklist"
         icon={ClipboardCheck}
         open={openSection === 'apply'}
         onToggle={() => toggle('apply')}
@@ -229,7 +230,7 @@ export function JobInsightsPanel({ job }: JobInsightsPanelProps) {
             <Button
               onClick={() => autoApplyMutation.mutate()}
               loading={autoApplyMutation.isPending}
-              className="w-full"
+              className="h-auto min-h-12 w-full px-3 whitespace-normal"
             >
               Prepare Application
             </Button>
@@ -241,7 +242,7 @@ export function JobInsightsPanel({ job }: JobInsightsPanelProps) {
                 <span className="font-medium">Readiness</span>
                 <span className="font-bold text-primary">{autoApply.readinessScore}%</span>
               </div>
-              <Progress value={autoApply.readinessScore} className="h-2" />
+              <Progress aria-label="Application readiness" value={autoApply.readinessScore} className="h-2" />
             </div>
             <p className="text-text-secondary">{autoApply.summary}</p>
             <div className="space-y-2">

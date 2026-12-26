@@ -95,7 +95,7 @@ export function getReadinessFactors(stream?: string | null): string {
   return 'ATS, aptitude, interview, and job match scores';
 }
 
-export function getAssessmentNavLabel(_stream?: string | null): string {
+export function getAssessmentNavLabel(): string {
   return 'Assessments';
 }
 
@@ -125,7 +125,7 @@ export function getSuggestedPrompts(stream?: string | null): string[] {
   ];
 }
 
-export function getAssessmentPageTitle(_stream?: string | null): string {
+export function getAssessmentPageTitle(): string {
   return 'Assessments';
 }
 

@@ -1,5 +1,6 @@
+import { refreshResume } from '@/lib/refreshResume';
 import { useState } from 'react';
-import { useQuery, useMutation } from '@tanstack/react-query';
+import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import {
   User, Upload, Pencil, X, Check, FileText, ExternalLink, Eye, Loader2,
@@ -12,7 +13,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
 import { PageSkeleton } from '@/components/ui/skeleton';
-import { useAuthStore } from '@/store';
+import type { Profile } from '@/types';
 import {
   ACADEMIC_STREAMS,
   getDefaultTargetRole,
@@ -20,28 +21,29 @@ import {
   isTechStream,
 } from '@/lib/academicStreams';
 
+function editSkills(current: Profile['skills'], input: string) {
+  const next: Profile['skills'] = { languages: [], frameworks: [], databases: [], tools: [], certifications: [] };
+  const categories = Object.keys(next) as (keyof typeof next)[];
+  const seen = new Set<string>();
+  for (const skill of input.split(',').map((s) => s.trim())) {
+    const key = skill.toLowerCase();
+    if (!key || seen.has(key)) continue;
+    seen.add(key);
+    const category = categories.find((c) => current[c].some((s) => s.toLowerCase() === key));
+    next[category ?? 'languages'].push(skill);
+  }
+  return next;
+}
+
 export default function ProfilePage() {
-  const setProfile = useAuthStore((s) => s.setProfile);
+  const client = useQueryClient();
   const [isEditing, setIsEditing] = useState(false);
   const [form, setForm] = useState<Record<string, string>>({});
-  const [skillsInput, setSkillsInput] = useState('');
+  const [skillsInput, setSkillsInput] = useState<string>();
 
   const { data: profile, isLoading, refetch } = useQuery({
     queryKey: ['profile'],
-    queryFn: async () => {
-      const res = await profileApi.get();
-      const p = res.data.data;
-      setProfile(p);
-      const allSkills = [
-        ...p.skills.languages,
-        ...p.skills.frameworks,
-        ...p.skills.databases,
-        ...p.skills.tools,
-        ...p.skills.certifications,
-      ];
-      setSkillsInput(allSkills.join(', '));
-      return p;
-    },
+    queryFn: async () => (await profileApi.get()).data.data,
   });
 
   const { data: resumeData } = useQuery({
@@ -49,7 +51,7 @@ export default function ProfilePage() {
     queryFn: async () => {
       const res = await resumeApi.getAll();
       const resumes = res.data.data;
-      return resumes.find((r) => r.isActive) ?? resumes[0] ?? null;
+      return resumes.find((r) => r.isActive && !r.generatedForJobId) ?? null;
     },
     retry: false,
   });
@@ -58,18 +60,19 @@ export default function ProfilePage() {
     mutationFn: (data: Record<string, unknown>) => profileApi.update(data),
     onSuccess: () => {
       toast.success('Profile updated successfully!');
-      setIsEditing(false);
+      handleCancel();
       refetch();
+      client.removeQueries({ queryKey: ['job-match'] });
+      for (const key of ['dashboard', 'job', 'jobs-recommended', 'interview-domains', 'analytics']) {
+        client.invalidateQueries({ queryKey: [key] });
+      }
     },
     onError: (e) => toast.error(getErrorMessage(e)),
   });
 
   const handleSave = () => {
     if (!profile) return;
-    const skills = skillsInput
-      .split(',')
-      .map((s) => s.trim())
-      .filter(Boolean);
+    const skills = skillsInput === undefined ? undefined : editSkills(profile.skills, skillsInput);
 
     updateMutation.mutate({
       academicStream: form.academicStream ?? profile.academicStream,
@@ -93,13 +96,7 @@ export default function ProfilePage() {
           ? { expectedSalary: profile.careerPreferences.expectedSalary }
           : {}),
       },
-      skills: {
-        languages: skills,
-        frameworks: [],
-        databases: [],
-        tools: [],
-        certifications: [],
-      },
+      ...(skills && { skills }),
       linkedinUrl: form.linkedinUrl ?? profile.linkedinUrl ?? '',
       githubUrl: form.githubUrl ?? profile.githubUrl ?? '',
       portfolioUrl: form.portfolioUrl ?? profile.portfolioUrl ?? '',
@@ -109,16 +106,7 @@ export default function ProfilePage() {
   const handleCancel = () => {
     setIsEditing(false);
     setForm({});
-    if (profile) {
-      const allSkills = [
-        ...profile.skills.languages,
-        ...profile.skills.frameworks,
-        ...profile.skills.databases,
-        ...profile.skills.tools,
-        ...profile.skills.certifications,
-      ];
-      setSkillsInput(allSkills.join(', '));
-    }
+    setSkillsInput(undefined);
   };
 
   const [extractingSkills, setExtractingSkills] = useState(false);
@@ -126,20 +114,18 @@ export default function ProfilePage() {
   const handleResumeUpload = async (file: File) => {
     try {
       await resumeApi.upload(file);
+      client.invalidateQueries({ queryKey: ['resume-info'] });
       toast.success('Resume uploaded! Extracting skills...');
       setExtractingSkills(true);
 
       try {
         const analysisRes = await resumeApi.analyze();
+        client.invalidateQueries({ queryKey: ['resume-info'] });
         const extracted: string[] = analysisRes.data.data.analysis.extractedSkills ?? [];
 
         if (extracted.length > 0) {
-          setSkillsInput((prev) => {
-            const existing = prev.split(',').map((s) => s.trim()).filter(Boolean).map((s) => s.toLowerCase());
-            const newOnes = extracted.filter((s) => !existing.includes(s.toLowerCase()));
-            const merged = [...prev.split(',').map((s) => s.trim()).filter(Boolean), ...newOnes];
-            return merged.join(', ');
-          });
+          setSkillsInput((prev) => prev === undefined ? prev :
+            [...new Set([...prev.split(',').map((s) => s.trim()).filter(Boolean), ...extracted])].join(', '));
           toast.success(`${extracted.length} skills extracted from your resume!`);
           if (!isEditing) setIsEditing(true);
         } else {
@@ -151,7 +137,7 @@ export default function ProfilePage() {
         setExtractingSkills(false);
       }
 
-      refetch();
+      refreshResume(client);
     } catch (e) {
       toast.error(getErrorMessage(e));
     }
@@ -170,10 +156,10 @@ export default function ProfilePage() {
 
   const field = (key: string, label: string, defaultVal: string, type = 'text') => (
     <div>
-      <label className="mb-1 block text-sm font-medium text-text-secondary">{label}</label>
+      <label htmlFor={isEditing ? key : undefined} className="mb-1 block text-sm font-medium text-text-secondary">{label}</label>
       {isEditing ? (
         <Input
-          type={type}
+          id={key} type={type}
           defaultValue={defaultVal}
           onChange={(e) => setForm((f) => ({ ...f, [key]: e.target.value }))}
         />
@@ -195,7 +181,7 @@ export default function ProfilePage() {
             {getStreamLabel(profile.academicStream)} · {profile.education.degree || 'Student'}
           </p>
         </div>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           {isEditing ? (
             <>
               <Button variant="secondary" onClick={handleCancel}>
@@ -236,8 +222,8 @@ export default function ProfilePage() {
           <CardContent className="space-y-4">
             {isEditing ? (
               <div>
-                <label className="mb-1 block text-sm font-medium text-text-secondary">Field of Study</label>
-                <select
+                <label htmlFor="profile-study" className="mb-1 block text-sm font-medium text-text-secondary">Field of Study</label>
+                <select id="profile-study"
                   className="h-12 w-full rounded-[14px] border border-border bg-surface px-4 text-sm"
                   defaultValue={profile.academicStream ?? 'other'}
                   onChange={(e) => setForm((f) => ({ ...f, academicStream: e.target.value }))}
@@ -278,13 +264,13 @@ export default function ProfilePage() {
           <CardContent>
             {isEditing ? (
               <div>
-                <label className="mb-1 block text-sm font-medium text-text-secondary">
+                <label htmlFor="profile-skills" className="mb-1 block text-sm font-medium text-text-secondary">
                   All Skills <span className="text-text-muted font-normal">(comma separated)</span>
                 </label>
-                <textarea
+                <textarea id="profile-skills"
                   className="mt-1 min-h-[100px] w-full rounded-[14px] border border-border bg-surface px-4 py-3 text-sm text-text-primary focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20"
                   placeholder="e.g. Python, React, SQL, Excel, Communication..."
-                  value={skillsInput}
+                  value={skillsInput ?? allSkills.join(', ')}
                   onChange={(e) => setSkillsInput(e.target.value)}
                 />
                 <p className="mt-1 text-xs text-text-muted">Add all your skills separated by commas</p>
@@ -332,13 +318,13 @@ export default function ProfilePage() {
                     <p className="font-medium text-text-primary">{resumeData.fileName}</p>
                     <p className="text-xs text-text-muted">
                       Uploaded {new Date(resumeData.createdAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}
-                      {resumeData.analysis?.atsScore > 0 && (
+                      {(resumeData.analyzedAt || resumeData.analysis?.summary || resumeData.analysis?.atsScore > 0) && (
                         <span className="ml-2 text-success">· ATS Score: {resumeData.analysis.atsScore}%</span>
                       )}
                     </p>
                   </div>
                 </div>
-                <div className="flex gap-2">
+                <div className="flex flex-wrap gap-2">
                   <Button
                     variant="secondary"
                     size="sm"
@@ -347,16 +333,14 @@ export default function ProfilePage() {
                     <Eye className="mr-2 h-4 w-4" /> View Resume
                   </Button>
                   {safeExternalUrl(resumeData.fileUrl) && (
-                    <a
+                    <Button variant="secondary" size="sm" asChild><a
                       href={safeExternalUrl(resumeData.fileUrl)!}
                       target="_blank"
                       rel="noopener noreferrer"
                       download={resumeData.fileName}
                     >
-                      <Button variant="secondary" size="sm">
-                        <ExternalLink className="mr-2 h-4 w-4" /> Open
-                      </Button>
-                    </a>
+                      <ExternalLink className="mr-2 h-4 w-4" /> Open
+                    </a></Button>
                   )}
                 </div>
               </div>
@@ -366,7 +350,7 @@ export default function ProfilePage() {
               </p>
             )}
 
-            <div className="mt-4 flex items-center gap-3">
+            <div className="mt-4 flex flex-wrap items-center gap-3">
               <input
                 type="file"
                 accept=".pdf,.docx"
@@ -375,16 +359,13 @@ export default function ProfilePage() {
                 disabled={extractingSkills}
                 onChange={(e) => e.target.files?.[0] && handleResumeUpload(e.target.files[0])}
               />
-              <label htmlFor="profile-resume">
-                <Button variant={resumeData ? 'secondary' : 'default'} asChild disabled={extractingSkills}>
-                  <span>
+              <Button variant={resumeData ? 'secondary' : 'default'} disabled={extractingSkills}
+                onClick={() => document.getElementById('profile-resume')?.click()}>
                     {extractingSkills
                       ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" />Analyzing...</>
                       : <><Upload className="mr-2 h-4 w-4" />{resumeData ? 'Upload New Resume' : 'Upload Resume'}</>
                     }
-                  </span>
-                </Button>
-              </label>
+              </Button>
               <p className="text-xs text-text-muted">PDF or DOCX · Max 10 MB · Skills auto-extracted</p>
             </div>
           </CardContent>

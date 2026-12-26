@@ -1,34 +1,64 @@
 @import "tailwindcss";
 
 @theme {
-  --color-background: #0a0a0b;
-  --color-background-secondary: #111214;
-  --color-surface: #16181d;
-  --color-surface-hover: #1c1f26;
-  --color-primary: #4f7cff;
-  --color-primary-hover: #6b8dff;
-  --color-primary-active: #3f68f2;
-  --color-secondary: #8b5cf6;
-  --color-success: #22c55e;
-  --color-warning: #f59e0b;
-  --color-error: #ef4444;
-  --color-text-primary: #ffffff;
-  --color-text-secondary: #b4b8c5;
-  --color-text-muted: #7d8394;
-  --color-border: #252833;
-  --font-sans: 'Inter', system-ui, sans-serif;
-  --radius-card: 20px;
+  --color-background: #0d111b;
+  --color-background-secondary: #111724;
+  --color-surface: #171e2d;
+  --color-surface-hover: #202a3d;
+  --color-primary: #91adff;
+  --color-action: #1857ed;
+  --color-primary-hover: #1044cb;
+  --color-primary-active: #213eaa;
+  --color-secondary: #c1a4ff;
+  --color-success: #5ad8ad;
+  --color-warning: #ffbf62;
+  --color-error: #ff8686;
+  --color-text-primary: #f7f9ff;
+  --color-text-secondary: #c1cbe0;
+  --color-text-muted: #a3afc7;
+  --color-border: #2a354b;
+  --font-sans: 'DM Sans Variable', system-ui, sans-serif;
+  --radius-card: 18px;
   --radius-button: 14px;
   --radius-input: 14px;
 }
 
-@font-face {
-  font-family: 'Inter';
-  font-style: normal;
-  font-weight: 400 700;
-  font-display: swap;
-  src: url('https://fonts.gstatic.com/s/inter/v18/UcCO3FwrK3iLTeHuS_nVMrMxCp50SjIw2boKoduKmMEVuLyfAZ9hiJ-Ek-_EeA.woff2') format('woff2');
+:root {
+  color-scheme: dark;
+  --card-shadow: 0 3px 12px #03061014;
 }
+:root[data-theme="light"], .public-page {
+  color-scheme: light;
+  --color-background: #f5f7fb;
+  --color-background-secondary: #ffffff;
+  --color-surface: #ffffff;
+  --color-surface-hover: #eef2fa;
+  --color-primary: #154ed9;
+  --color-secondary: #7041ba;
+  --color-success: #086b51;
+  --color-warning: #945007;
+  --color-error: #b8293f;
+  --color-text-primary: #101e39;
+  --color-text-secondary: #384760;
+  --color-text-muted: #55657e;
+  --color-border: #e0e6f0;
+  --card-shadow: 0 2px 4px #13285404, 0 6px 22px #26447e06;
+}
+
+:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 3px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    scroll-behavior: auto !important;
+    transition-duration: 0s !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+  }
+}
+
 
 * {
   box-sizing: border-box;
@@ -40,6 +70,7 @@ html {
 
 body {
   margin: 0;
+  letter-spacing: -0.012em;
   font-family: var(--font-sans);
   background-color: var(--color-background);
   color: var(--color-text-primary);
@@ -48,15 +79,12 @@ body {
 }
 
 .glass-card {
-  background: rgba(22, 24, 29, 0.7);
-  backdrop-filter: blur(20px);
+  min-width: 0;
+  overflow-wrap: anywhere;
+  background: var(--color-surface);
   border: 1px solid var(--color-border);
   border-radius: var(--radius-card);
-  box-shadow: 0 10px 40px rgba(0, 0, 0, 0.25);
-}
-
-.glass-card:hover {
-  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.35);
+  box-shadow: var(--card-shadow);
 }
 
 ::-webkit-scrollbar {
@@ -75,4 +103,58 @@ body {
 
 ::-webkit-scrollbar-thumb:hover {
   background: var(--color-text-muted);
+}
+
+.public-page {
+  --ink: #0b1b38;
+  --blue: #1257ee;
+  color: var(--ink);
+  background: #fff;
+}
+@layer components {
+.tool-art {
+  width: 40px;
+  flex-shrink: 0;
+  aspect-ratio: 1;
+  display: block;
+  background: url('/tools.webp') no-repeat;
+  background-size: 300% 200%;
+}
+}
+
+.app-content h1 { letter-spacing: -.045em; line-height: 1.15; overflow-wrap: anywhere }
+.app-content h1 + p { margin-top: .4rem; text-wrap: pretty }
+.app-content h2 { letter-spacing: -.034em }
+.app-content :is(button, select):enabled { cursor: pointer }
+.app-content :is(h2, h3) { text-wrap: pretty }
+@media (width < 640px) {
+  .app-content h1 { font-size: 1.65rem }
+  .app-content h1 + p { font-size: .94rem }
+}
+
+/* Keep success notifications dismissible without blocking the underlying controls. */
+[data-sonner-toaster] [data-sonner-toast][data-type="success"] { pointer-events: none }
+[data-sonner-toaster] [data-sonner-toast][data-type="success"] :is(a, button) { pointer-events: auto }
+
+/* Keep focus visible below the fixed workspace navigation. */
+html { scroll-padding-top: 84px }
+#workspace:focus { outline: none }
+.app-content { overflow-wrap: anywhere }
+.app-content :where(button, input, select, textarea) { max-width: 100% }
+.app-content :is(input, textarea, select, button, a, summary):focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+}
+.app-content :is(button, a).bg-action:focus-visible { box-shadow: 0 0 0 2px var(--color-surface) }
+:where(input, textarea)::placeholder { color: var(--color-text-muted) }
+@media (width < 640px) {
+  .app-content :is(input, textarea, select):not([type="checkbox"], [type="radio"]) { font-size: 1rem }
+}
+@media (forced-colors: active) {
+  :is(button, a, select):focus-visible { outline: 2px solid Highlight }
+  button:enabled { border: 1px solid ButtonText }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .app-content > :first-child { animation: page-in .22s ease-out }
+  @keyframes page-in { from { opacity: .5; translate: 0 4px } }
 }

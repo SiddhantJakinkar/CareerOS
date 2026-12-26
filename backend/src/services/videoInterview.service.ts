@@ -1,5 +1,4 @@
 import { VideoInterview } from '../models/VideoInterview.js';
-import { Profile } from '../models/Profile.js';
 import { Report } from '../models/Report.js';
 import { uploadVideoToCloudinary } from '../config/cloudinary.js';
 import { transcribeAudio } from '../ai/whisper.service.js';
@@ -46,36 +45,20 @@ export async function processVideoInterview(
     record.status = 'completed';
     await record.save();
 
-    const avgInterviewScore = Math.round(
-      (analysis.communication + analysis.confidence + analysis.clarity + analysis.structure) / 4
-    );
-
-    await Profile.findOneAndUpdate({ userId }, { interviewScore: avgInterviewScore });
-    await updatePlacementReadiness(userId);
-
-    await Report.create({
-      userId,
-      type: 'video_interview',
-      title: `Video Interview: ${record.title}`,
-      data: { videoInterviewId: record._id, analysis: record.analysis },
-      score: analysis.overallScore,
-    });
-
     const interviewDomain = INTERVIEW_DOMAIN_IDS.includes(domain as (typeof INTERVIEW_DOMAIN_IDS)[number])
       ? (domain as (typeof INTERVIEW_DOMAIN_IDS)[number])
       : 'hr';
 
-    await Interview.create({
+    const interview = await Interview.create({
       userId,
-      type: 'mock',
+      type: 'video',
       domain: interviewDomain,
       status: 'completed',
       overallScore: analysis.overallScore,
       metrics: {
-        technicalKnowledge: analysis.structure,
+        structure: analysis.structure,
         communication: analysis.communication,
         confidence: analysis.confidence,
-        problemSolving: analysis.clarity,
         clarity: analysis.clarity,
       },
       feedback: analysis.feedback,
@@ -83,12 +66,21 @@ export async function processVideoInterview(
       completedAt: new Date(),
     });
 
+    await Report.create({
+      userId,
+      type: 'video_interview',
+      title: 'Video interview · ' + record.title,
+      data: { videoInterviewId: record._id, interviewId: interview._id, analysis: record.analysis },
+      score: analysis.overallScore,
+    });
+    await updatePlacementReadiness(userId);
+
     await createNotification(
       userId,
       'Video Analysis Complete',
       `Your score: ${analysis.overallScore}%`,
       'interview',
-      '/ai-interview'
+      '/ai-interview?session=' + interview._id.toString()
     );
 
     await logActivity(userId, 'analyze', 'video_interview', record._id.toString());

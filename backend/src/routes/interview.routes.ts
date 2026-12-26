@@ -23,7 +23,7 @@ import {
 import { z } from 'zod';
 import { validate, objectIdParamSchema } from '../middleware/validate.js';
 import { authenticate } from '../middleware/auth.js';
-import { aiLimiter, uploadLimiter } from '../middleware/rateLimiter.js';
+import { aiLimiter, uploadLimiter, limitAttachedAudio } from '../middleware/rateLimiter.js';
 import { uploadVideo } from '../middleware/upload.js';
 import { uploadAudio } from '../middleware/upload.js';
 
@@ -54,9 +54,9 @@ router.get('/invites', listMyInvites);
 router.post('/live/start', aiLimiter, validate(startLiveSchema), startLive);
 router.post(
   '/live/turn',
-  uploadLimiter,
   aiLimiter,
   uploadAudio.single('audio'),
+  limitAttachedAudio,
   validate(liveTurnSchema),
   liveTurn
 );

@@ -1,196 +1,132 @@
-import { useEffect, useState, useRef } from 'react';
-import { useMutation } from '@tanstack/react-query';
-import { motion } from 'framer-motion';
+import { useEffect, useRef, useState } from 'react';
+import { Mic, Square, Volume2 } from 'lucide-react';
 import { toast } from 'sonner';
-import { Mic, MicOff, Volume2 } from 'lucide-react';
-import { interviewApi, voiceApi } from '@/services/endpoints';
-import { getErrorMessage } from '@/services/api';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
-import { Badge } from '@/components/ui/badge';
-import { Input } from '@/components/ui/input';
-import { DomainSelector } from '@/components/interview/DomainSelector';
-import type { InterviewDomainsData } from '@/components/interview/DomainSelector';
+import { getErrorMessage } from '@/services/api';
+import { voiceApi } from '@/services/endpoints';
 
-export function VoiceInterviewMode({ domains, recommended, reason, targetRole, academicStream }: InterviewDomainsData) {
-  const [domain, setDomain] = useState(recommended);
-  const [interviewId, setInterviewId] = useState('');
-  const [question, setQuestion] = useState('');
-  const [transcript, setTranscript] = useState('');
-  const [feedback, setFeedback] = useState('');
-  const [textAnswer, setTextAnswer] = useState('');
+interface VoiceProps {
+  question: string;
+  busy: boolean;
+  useGemini: boolean;
+  setUseGemini: (enabled: boolean) => void;
+  setBusy: (busy: boolean) => void;
+  onTranscript: (text: string) => void;
+}
+
+export function VoiceInterviewMode({ question, busy, setBusy, useGemini, setUseGemini, onTranscript }: VoiceProps) {
   const [recording, setRecording] = useState(false);
-  const [isComplete, setIsComplete] = useState(false);
-  const mediaRecorder = useRef<MediaRecorder | null>(null);
-  const chunks = useRef<Blob[]>([]);
+  const [failed, setFailed] = useState<{ audio: Blob; reason: string; gemini: boolean }>();
+  const recorder = useRef<MediaRecorder | null>(null);
+  const mounted = useRef(false);
+  const timer = useRef<number | undefined>(undefined);
+
+  function speak() {
+    if (!('speechSynthesis' in window)) return;
+    window.speechSynthesis.cancel();
+    const speech = new SpeechSynthesisUtterance(question);
+    speech.rate = 0.94;
+    window.speechSynthesis.speak(speech);
+  }
 
   useEffect(() => {
-    setDomain(recommended);
-  }, [recommended]);
-
-  const speak = (text: string) => {
+    mounted.current = true;
     if ('speechSynthesis' in window) {
-      const utterance = new SpeechSynthesisUtterance(text);
-      utterance.rate = 0.9;
-      speechSynthesis.speak(utterance);
+      const speech = new SpeechSynthesisUtterance(question);
+      speech.rate = 0.94;
+      window.speechSynthesis.speak(speech);
     }
-  };
-
-  const startMutation = useMutation({
-    mutationFn: () => interviewApi.start(domain, 'voice'),
-    onSuccess: (res) => {
-      const data = res.data.data;
-      setInterviewId(data.interview._id);
-      setQuestion(data.currentQuestion);
-      speak(data.currentQuestion);
-      toast.success('Voice interview started');
-    },
-    onError: (e) => toast.error(getErrorMessage(e)),
-  });
-
-  const submitAnswer = async (blob?: Blob, answerText?: string) => {
-    try {
-      const res = await voiceApi.evaluate(interviewId, blob, answerText);
-      const data = res.data.data;
-      setTranscript(data.transcript);
-      setFeedback(data.evaluation.feedback);
-      setTextAnswer('');
-      if (data.isComplete) {
-        setIsComplete(true);
-        toast.success('Interview complete!');
-      } else {
-        setQuestion(data.nextQuestion);
-        speak(data.nextQuestion);
+    return () => {
+      mounted.current = false;
+      window.clearTimeout(timer.current);
+      if ('speechSynthesis' in window) window.speechSynthesis.cancel();
+      const active = recorder.current;
+      if (active) {
+        active.onstop = null;
+        if (active.state !== 'inactive') active.stop();
+        active.stream.getTracks().forEach(track => track.stop());
       }
-    } catch (e) {
-      toast.error(getErrorMessage(e));
-    }
-  };
+    };
+  }, [question]);
 
-  const startRecording = async () => {
+  async function transcribe(audio: Blob, gemini: boolean) {
+    setBusy(true);
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      mediaRecorder.current = new MediaRecorder(stream);
-      chunks.current = [];
-
-      mediaRecorder.current.ondataavailable = (e) => chunks.current.push(e.data);
-      mediaRecorder.current.onstop = async () => {
-        const blob = new Blob(chunks.current, { type: 'audio/webm' });
-        await submitAnswer(blob);
-        stream.getTracks().forEach((t) => t.stop());
-      };
-
-      mediaRecorder.current.start();
-      setRecording(true);
-    } catch {
-      toast.error('Microphone access denied');
+      if (!audio.size) throw new Error('No audio captured.');
+      const result = await voiceApi.transcribe(audio, gemini ? 'gemini' : 'whisper');
+      const text = result.data.data.transcript.trim();
+      if (!text) throw new Error('No words detected.');
+      if (mounted.current) {
+        setFailed(undefined);
+        onTranscript(text);
+      }
+    } catch (error) {
+      if (mounted.current) setFailed({ audio, reason: getErrorMessage(error), gemini });
+    } finally {
+      if (mounted.current) setBusy(false);
     }
-  };
+  }
 
-  const stopRecording = () => {
-    mediaRecorder.current?.stop();
-    setRecording(false);
-  };
+  async function record() {
+    if ('speechSynthesis' in window) window.speechSynthesis.cancel();
+    let stream: MediaStream | undefined;
+    setBusy(true);
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      if (!mounted.current) {
+        stream.getTracks().forEach(track => track.stop());
+        return;
+      }
+      const active = new MediaRecorder(stream);
+      recorder.current = active;
+      const chunks: Blob[] = [];
+      active.ondataavailable = e => { if (e.data.size) chunks.push(e.data); };
+      active.onstop = async () => {
+        window.clearTimeout(timer.current);
+        active.stream.getTracks().forEach(track => track.stop());
+        recorder.current = null;
+        setRecording(false);
+        await transcribe(new Blob(chunks, { type: active.mimeType || 'audio/webm' }), useGemini);
+      };
+      active.start();
+      setFailed(undefined);
+      setRecording(true);
+      timer.current = window.setTimeout(() => { if (active.state === 'recording') active.stop(); }, 120000);
+    } catch {
+      stream?.getTracks().forEach(track => track.stop());
+      if (mounted.current) {
+        setBusy(false);
+        toast.error('Microphone unavailable. Check browser permission or type your answer.');
+      }
+    }
+  }
 
-  useEffect(() => () => speechSynthesis.cancel(), []);
-
-  return (
-    <div className="space-y-6">
-      {!interviewId && (
-        <Card>
-          <CardHeader><CardTitle>Select Interview Domain</CardTitle></CardHeader>
-          <CardContent className="space-y-6">
-            <DomainSelector
-              domains={domains}
-              value={domain}
-              recommended={recommended}
-              reason={reason}
-              targetRole={targetRole}
-              academicStream={academicStream}
-              onChange={setDomain}
-            />
-            <Button loading={startMutation.isPending} onClick={() => startMutation.mutate()}>
-              Start Voice Interview
-            </Button>
-          </CardContent>
-        </Card>
-      )}
-
-      {interviewId && !isComplete && (
-        <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
-          <Card>
-            <CardHeader>
-              <CardTitle className="flex items-center gap-2">
-                <Volume2 className="h-5 w-5 text-primary" /> AI Question
-              </CardTitle>
-            </CardHeader>
-            <CardContent>
-              <p className="text-lg">{question}</p>
-              <div className="mt-8 flex flex-col items-center">
-                <motion.div
-                  animate={recording ? { scale: [1, 1.2, 1] } : {}}
-                  transition={{ repeat: recording ? Infinity : 0, duration: 1 }}
-                  className={`rounded-full p-8 ${recording ? 'bg-error/20 shadow-lg shadow-error/30' : 'bg-primary/20'}`}
-                >
-                  <Button
-                    size="icon"
-                    variant={recording ? 'destructive' : 'default'}
-                    className="h-16 w-16 rounded-full"
-                    onClick={recording ? stopRecording : startRecording}
-                  >
-                    {recording ? <MicOff className="h-8 w-8" /> : <Mic className="h-8 w-8" />}
-                  </Button>
-                </motion.div>
-                <p className="mt-4 text-sm text-text-muted">
-                  {recording ? 'Recording... Click to stop' : 'Click to answer'}
-                </p>
-              </div>
-              <div className="mt-6 space-y-3 border-t border-border pt-4">
-                <p className="text-xs text-text-muted">Or type your answer if the microphone is unavailable:</p>
-                <Input
-                  value={textAnswer}
-                  onChange={(e) => setTextAnswer(e.target.value)}
-                  placeholder="Type your answer here..."
-                />
-                <Button
-                  variant="secondary"
-                  className="w-full"
-                  disabled={!textAnswer.trim()}
-                  onClick={() => submitAnswer(undefined, textAnswer.trim())}
-                >
-                  Submit Text Answer
-                </Button>
-              </div>
-            </CardContent>
-          </Card>
-
-          <Card>
-            <CardHeader><CardTitle>Live Transcript</CardTitle></CardHeader>
-            <CardContent>
-              <div className="min-h-[100px] rounded-xl bg-surface-hover p-4 text-sm">
-                {transcript || 'Your answer will appear here...'}
-              </div>
-              {feedback && (
-                <div className="mt-4 rounded-xl border border-primary/30 bg-primary/5 p-4">
-                  <Badge className="mb-2">AI Feedback</Badge>
-                  <p className="text-sm text-text-secondary">{feedback}</p>
-                </div>
-              )}
-            </CardContent>
-          </Card>
-        </div>
-      )}
-
-      {isComplete && (
-        <Card>
-          <CardContent className="py-12 text-center">
-            <p className="text-2xl font-bold text-success">Interview Complete!</p>
-            <Button className="mt-4" onClick={() => { setInterviewId(''); setIsComplete(false); setTranscript(''); }}>
-              Start New Interview
-            </Button>
-          </CardContent>
-        </Card>
-      )}
+  return <div className="my-4 space-y-2">
+    <label className="flex items-start gap-2 text-sm text-text-secondary">
+      <input className="mt-1" type="checkbox" checked={useGemini} disabled={busy} onChange={event => setUseGemini(event.target.checked)} />
+      Use Gemini instead of Whisper for new recordings in this round
+    </label>
+    {failed && <div className="space-y-2 rounded-xl bg-warning/10 p-3 text-sm text-warning">
+      <p role="alert">{failed.reason}</p>
+      <p>Type below or record a new answer. Your current clip stays here until you leave or start recording again.</p>
+      {failed.audio.size > 0 && <div className="flex flex-wrap gap-2">
+        <Button size="sm" className="h-auto min-h-10 whitespace-normal" variant="secondary" disabled={busy}
+          onClick={() => transcribe(failed.audio, failed.gemini)}>
+          Retry with {failed.gemini ? 'Gemini' : 'Whisper'}
+        </Button>
+        {!failed.gemini && <Button size="sm" className="h-auto min-h-10 whitespace-normal" variant="secondary" disabled={busy}
+          onClick={() => transcribe(failed.audio, true)}>Transcribe clip with Gemini</Button>}
+      </div>}
+    </div>}
+    <div className="flex flex-wrap gap-2">
+      {recording ? <Button variant="destructive" onClick={() => recorder.current?.stop()}>
+        <Square size={15} /> Stop recording
+      </Button> : <Button loading={busy} onClick={record}><Mic size={17} /> Record answer</Button>}
+      {'speechSynthesis' in window && <Button variant="secondary" disabled={busy} onClick={speak}>
+        <Volume2 size={17} /> Replay question
+      </Button>}
     </div>
-  );
+    <p className="text-xs text-text-muted" role="status">{recording ? 'Listening · Stops after two minutes'
+      : busy ? 'Preparing your transcript…' : 'Recordings are sent for transcription. Edit the text below before submitting.'}</p>
+  </div>;
 }

@@ -44,13 +44,10 @@ export function normalizeIndiaLocation(location: string, fallbackCity = 'India')
 export function buildIndiaLocationMongoQuery(cityFilter?: string): Record<string, unknown> {
   if (cityFilter?.trim() && cityFilter.toLowerCase() !== 'india') {
     return {
-      location: {
-        $regex: cityFilter.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&'),
-        $options: 'i',
-      },
+      location: new RegExp(cityFilter.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i'),
     };
   }
-  return { location: { $regex: INDIA_LOCATION_PATTERN.source, $options: 'i' } };
+  return { location: INDIA_LOCATION_PATTERN };
 }
 
 export const INDIA_JOB_SEARCH_QUERIES = [

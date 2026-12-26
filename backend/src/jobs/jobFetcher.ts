@@ -1,4 +1,6 @@
+import { trusted } from 'mongoose';
 import { env } from '../config/env.js';
+import { cacheDelPrefix } from '../utils/cache.js';
 import { Job } from '../models/Job.js';
 import { JobSyncLog } from '../models/JobSyncLog.js';
 import { logger } from '../utils/logger.js';
@@ -362,6 +364,7 @@ export async function fetchJobsFromNetwork(
   const arbeitnow = 0;
   const remoteok = 0;
 
+  if (!syncInProgress && remotive + jsearch + adzuna > 0) await cacheDelPrefix('dashboard:');
   lastFetchKey = fetchKey;
   lastFetchTime = Date.now();
 
@@ -421,7 +424,7 @@ export async function fetchAllJobs(): Promise<NetworkFetchStats> {
     const weekAgo = new Date();
     weekAgo.setDate(weekAgo.getDate() - 7);
     await Job.updateMany({ isTrending: true }, { isTrending: false });
-    const trending = await Job.find({ postedAt: { $gte: weekAgo } })
+    const trending = await Job.find({ postedAt: trusted({ $gte: weekAgo }) })
       .sort({ viewCount: -1 })
       .limit(20);
 
@@ -430,9 +433,10 @@ export async function fetchAllJobs(): Promise<NetworkFetchStats> {
       await job.save();
     }
 
-    await Job.deleteMany({ expiresAt: { $lt: new Date() } });
+    const expired = await Job.deleteMany({ expiresAt: trusted({ $lt: new Date() }) });
 
     const totalUpserted = totals.remotive + totals.jsearch + totals.adzuna;
+    if (totalUpserted || expired.deletedCount) await cacheDelPrefix('dashboard:');
     syncLog.status = 'completed';
     syncLog.completedAt = new Date();
     syncLog.queriesRun = queries.length;

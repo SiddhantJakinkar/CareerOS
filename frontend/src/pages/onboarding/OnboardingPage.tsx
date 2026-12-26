@@ -15,10 +15,13 @@ import {
   isTechStream,
   type AcademicStreamId,
 } from '@/lib/academicStreams';
-import { Upload } from 'lucide-react';
+import { ArrowRight, Check } from 'lucide-react';
+import { Brand } from '@/components/Brand';
+import { ResumeUpload } from '@/components/ResumeUpload';
 import { cn } from '@/lib/utils';
 
-const STEPS = ['Personal', 'Education & Stream', 'Career', 'Skills', 'Resume'];
+const STEPS = ['Personal', 'Education', 'Career', 'Skills', 'Resume'];
+const titles = ['Personal details', 'Education', 'Career preferences', 'Your skills', 'Resume and links'];
 
 export default function OnboardingPage() {
   const navigate = useNavigate();
@@ -26,6 +29,8 @@ export default function OnboardingPage() {
   const user = useAuthStore((s) => s.user);
   const [step, setStep] = useState(0);
   const [loading, setLoading] = useState(false);
+  const [uploading, setUploading] = useState(false);
+  const [fileName, setFileName] = useState('');
   const [form, setForm] = useState({
     name: user?.name ?? '',
     phone: '',
@@ -47,7 +52,7 @@ export default function OnboardingPage() {
   const update = (path: string, value: unknown) => {
     setForm((prev) => {
       const keys = path.split('.');
-      const next = { ...prev };
+      const next = structuredClone(prev);
       let obj: Record<string, unknown> = next;
       for (let i = 0; i < keys.length - 1; i++) {
         obj = obj[keys[i]] as Record<string, unknown>;
@@ -63,17 +68,23 @@ export default function OnboardingPage() {
       academicStream: streamId,
       careerPreferences: {
         ...prev.careerPreferences,
-        targetRole: prev.careerPreferences.targetRole || getDefaultTargetRole(streamId),
+        targetRole: !prev.careerPreferences.targetRole || prev.careerPreferences.targetRole === getDefaultTargetRole(prev.academicStream)
+          ? getDefaultTargetRole(streamId)
+          : prev.careerPreferences.targetRole,
       },
     }));
   };
 
   const handleResumeUpload = async (file: File) => {
+    setUploading(true);
     try {
       await resumeApi.upload(file);
+      setFileName(file.name);
       toast.success('Resume uploaded');
     } catch (error) {
       toast.error(getErrorMessage(error));
+    } finally {
+      setUploading(false);
     }
   };
 
@@ -107,28 +118,35 @@ export default function OnboardingPage() {
   };
 
   return (
-    <div className="mx-auto max-w-2xl py-8">
-      <div className="mb-8">
-        <h1 className="text-3xl font-bold">Complete Your Profile</h1>
-        <p className="text-text-muted">CareerOS works for every stream — engineering, commerce, arts, science, law, and more.</p>
-        <p className="mt-1 text-sm text-text-muted">Step {step + 1} of {STEPS.length}: {STEPS[step]}</p>
-        <div className="mt-4 flex gap-2">
-          {STEPS.map((_, i) => (
-            <div key={i} className={`h-1 flex-1 rounded-full ${i <= step ? 'bg-primary' : 'bg-surface-hover'}`} />
+    <main className="mx-auto min-h-dvh max-w-2xl overflow-x-clip px-4 py-7 sm:py-12">
+      <Brand />
+      <div className="mt-9 mb-6">
+        <h1 className="text-3xl font-bold tracking-tight">Set up your profile</h1>
+        <p className="mt-2 text-text-muted">Personalize your practice questions, feedback and job matches.</p>
+        <ol className="mt-7 flex gap-2">
+          {STEPS.map((name, i) => (
+            <li key={name} aria-current={step === i ? 'step' : undefined}
+              className={cn('min-w-0 flex-1 border-t-4 pt-2.5 text-xs font-semibold', i <= step ? 'border-primary text-primary' : 'border-border text-text-muted')}>
+              <span className="hidden sm:inline">{name}</span>
+              <span className="sm:hidden">{i < step ? <Check size={16} /> : '0' + (i + 1)}</span>
+            </li>
           ))}
-        </div>
+        </ol>
       </div>
 
       <AnimatePresence mode="wait">
-        <motion.div key={step} initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -20 }}>
+        <motion.div key={step} onAnimationStart={() => window.scrollTo({ top: 0, behavior: 'instant' })} initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -20 }}>
           <Card>
-            <CardHeader><CardTitle>{STEPS[step]} Information</CardTitle></CardHeader>
+            <CardHeader>
+              <span className="text-xs font-semibold text-primary" aria-live="polite">Step {step + 1} of {STEPS.length}</span>
+              <CardTitle className="text-2xl">{titles[step]}</CardTitle>
+            </CardHeader>
             <CardContent className="space-y-4">
               {step === 0 && (
                 <>
                   <Input label="Full Name" value={form.name} onChange={(e) => update('name', e.target.value)} />
-                  <Input label="Phone" value={form.phone} onChange={(e) => update('phone', e.target.value)} />
-                  <Input label="Location" value={form.location} onChange={(e) => update('location', e.target.value)} />
+                  <Input label="Phone" type="tel" autoComplete="tel" value={form.phone} onChange={(e) => update('phone', e.target.value)} />
+                  <Input label="Location" placeholder="City, state" value={form.location} onChange={(e) => update('location', e.target.value)} />
                 </>
               )}
               {step === 1 && (
@@ -140,10 +158,11 @@ export default function OnboardingPage() {
                       {ACADEMIC_STREAMS.map((stream) => (
                         <button
                           key={stream.id}
+                          aria-pressed={form.academicStream === stream.id}
                           type="button"
                           onClick={() => selectStream(stream.id)}
                           className={cn(
-                            'rounded-xl border px-4 py-3 text-left text-sm transition-colors',
+                            'cursor-pointer rounded-xl border px-4 py-3 text-left text-sm transition-colors',
                             form.academicStream === stream.id
                               ? 'border-primary bg-primary/10 text-primary'
                               : 'border-border hover:border-primary/40 hover:bg-surface-hover'
@@ -172,16 +191,16 @@ export default function OnboardingPage() {
                   <Input label="Preferred Locations (comma separated)" value={locationsInput} onChange={(e) => setLocationsInput(e.target.value)} />
                   <div className="grid grid-cols-2 gap-4">
                     <div>
-                      <label className="text-sm text-text-secondary">Job Type</label>
-                      <select className="mt-2 h-12 w-full rounded-[14px] border border-border bg-surface px-4" value={form.careerPreferences.jobType} onChange={(e) => update('careerPreferences.jobType', e.target.value)}>
+                      <label htmlFor="job-type" className="text-sm text-text-secondary">Job Type</label>
+                      <select id="job-type" className="mt-2 h-12 w-full rounded-[14px] border border-border bg-surface px-4" value={form.careerPreferences.jobType} onChange={(e) => update('careerPreferences.jobType', e.target.value)}>
                         <option value="full-time">Full Time</option>
                         <option value="internship">Internship</option>
                         <option value="part-time">Part Time</option>
                       </select>
                     </div>
                     <div>
-                      <label className="text-sm text-text-secondary">Work Mode</label>
-                      <select className="mt-2 h-12 w-full rounded-[14px] border border-border bg-surface px-4" value={form.careerPreferences.workMode} onChange={(e) => update('careerPreferences.workMode', e.target.value)}>
+                      <label htmlFor="work-mode" className="text-sm text-text-secondary">Work Mode</label>
+                      <select id="work-mode" className="mt-2 h-12 w-full rounded-[14px] border border-border bg-surface px-4" value={form.careerPreferences.workMode} onChange={(e) => update('careerPreferences.workMode', e.target.value)}>
                         <option value="remote">Remote</option>
                         <option value="hybrid">Hybrid</option>
                         <option value="onsite">Onsite</option>
@@ -200,11 +219,7 @@ export default function OnboardingPage() {
               )}
               {step === 4 && (
                 <>
-                  <div className="rounded-xl border-2 border-dashed border-border p-8 text-center">
-                    <Upload className="mx-auto mb-4 h-10 w-10 text-text-muted" />
-                    <p className="mb-4 text-text-muted">Upload your resume (PDF)</p>
-                    <input type="file" accept=".pdf,.docx" onChange={(e) => e.target.files?.[0] && handleResumeUpload(e.target.files[0])} className="text-sm" />
-                  </div>
+                  <ResumeUpload onUpload={handleResumeUpload} busy={uploading} fileName={fileName} disabled={loading} optional />
                   <Input label="LinkedIn URL" value={form.linkedinUrl} onChange={(e) => update('linkedinUrl', e.target.value)} />
                   {techStream ? (
                     <Input label="GitHub URL (optional)" value={form.githubUrl} onChange={(e) => update('githubUrl', e.target.value)} />
@@ -215,17 +230,17 @@ export default function OnboardingPage() {
               )}
 
               <div className="flex justify-between pt-4">
-                <Button variant="secondary" disabled={step === 0} onClick={() => setStep((s) => s - 1)}>Back</Button>
+                <Button variant="secondary" disabled={step === 0 || uploading || loading} onClick={() => setStep((s) => s - 1)}>Back</Button>
                 {step < STEPS.length - 1 ? (
-                  <Button onClick={() => setStep((s) => s + 1)}>Next</Button>
+                  <Button onClick={() => setStep((s) => s + 1)}>Continue <ArrowRight size={16} /></Button>
                 ) : (
-                  <Button onClick={handleComplete} loading={loading}>Complete Setup</Button>
+                  <Button onClick={handleComplete} disabled={uploading} loading={loading}>Finish setup</Button>
                 )}
               </div>
             </CardContent>
           </Card>
         </motion.div>
       </AnimatePresence>
-    </div>
+    </main>
   );
 }

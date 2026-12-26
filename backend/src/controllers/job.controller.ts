@@ -9,33 +9,39 @@ import {
   syncOnlineJobs,
   getJobSyncStatusInfo,
 } from '../services/job.service.js';
+import { Job } from '../models/Job.js';
+import { getAllSkillsFromProfile } from '../constants/academicStreams.js';
+import { inferInterviewDomainFromJob, DOMAIN_LABELS } from '../constants/interviewDomains.js';
 import { SavedJob } from '../models/SavedJob.js';
 import { Application } from '../models/Application.js';
 import { Profile } from '../models/Profile.js';
-import { calculateJobMatch } from '../services/recommendation.service.js';
+import { calculateJobMatch, logActivity } from '../services/recommendation.service.js';
 import { analyzeJobMatch } from '../ai/prompts/index.js';
 import { AppError } from '../middleware/errorHandler.js';
-import { logActivity } from '../services/recommendation.service.js';
+import { cacheDel, CacheKey } from '../utils/cache.js';
+
+const booleanFlag = z.union([z.boolean(), z.enum(['true', 'false'])])
+  .transform((value) => value === true || value === 'true');
 
 export const jobSearchSchema = z.object({
   search: z.string().trim().max(120).optional(),
   location: z.string().trim().max(100).optional(),
   experience: z.string().trim().max(60).optional(),
   jobType: z.string().trim().max(40).optional(),
-  workMode: z.enum(['remote', 'hybrid', 'onsite']).optional(),
-  remote: z.coerce.boolean().optional(),
+  workMode: z.preprocess((value) => value === '' ? undefined : value, z.enum(['remote', 'hybrid', 'onsite']).optional()),
+  remote: booleanFlag.optional(),
   salaryMin: z.coerce.number().min(0).max(100_000_000).optional(),
   page: z.coerce.number().int().min(1).max(1000).optional(),
   limit: z.coerce.number().int().min(1).max(50).optional(),
-  live: z.coerce.boolean().optional(),
-  forceFetch: z.coerce.boolean().optional(),
+  live: booleanFlag.optional(),
+  forceFetch: booleanFlag.optional(),
 });
 
 export const jobSyncSchema = z.object({
   search: z.string().trim().max(120).optional(),
   location: z.string().trim().max(100).optional(),
   jobType: z.string().trim().max(40).optional(),
-  forceFetch: z.coerce.boolean().optional(),
+  forceFetch: booleanFlag.optional(),
 });
 
 export async function listJobs(req: Request, res: Response, next: NextFunction): Promise<void> {
@@ -132,7 +138,8 @@ export async function getJob(req: Request, res: Response, next: NextFunction): P
       }
     }
 
-    res.json({ success: true, data: { job, matchAnalysis } });
+    const domain = inferInterviewDomainFromJob(job);
+    res.json({ success: true, data: { job, matchAnalysis, practiceDomain: { id: domain, label: DOMAIN_LABELS[domain] } } });
   } catch (error) {
     next(error);
   }
@@ -141,7 +148,7 @@ export async function getJob(req: Request, res: Response, next: NextFunction): P
 export async function getJobMatchAnalysis(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {
     const jobId = String(req.params.id);
-    const job = await getJobById(jobId);
+    const job = await Job.findById(jobId);
     if (!job) throw new AppError('Job not found', 404);
 
     const profile = await Profile.findOne({ userId: req.user!.userId });
@@ -157,12 +164,14 @@ export async function getJobMatchAnalysis(req: Request, res: Response, next: Nex
     );
 
     const profileData = JSON.stringify({
-      skills: [...profile.skills.languages, ...profile.skills.frameworks],
+      skills: getAllSkillsFromProfile(profile),
       education: profile.education,
       preferences: profile.careerPreferences,
     });
 
-    const aiAnalysis = await analyzeJobMatch(req.user!.userId, profileData, job.description);
+    const aiAnalysis = await analyzeJobMatch(req.user!.userId, profileData, JSON.stringify({
+      title: job.title, company: job.company, skills: job.skills, description: job.description,
+    }));
 
     res.json({ success: true, data: { algorithmic, ai: aiAnalysis } });
   } catch (error) {
@@ -184,14 +193,12 @@ export async function saveJob(req: Request, res: Response, next: NextFunction): 
     await Application.findOneAndUpdate(
       { userId, jobId },
       {
-        userId,
-        jobId,
-        status: 'saved',
-        $setOnInsert: { timeline: [{ status: 'saved', date: new Date() }] },
+        $setOnInsert: { status: 'saved', timeline: [{ status: 'saved', date: new Date() }] },
       },
       { upsert: true, new: true }
     );
 
+    await cacheDel(CacheKey.dashboard(userId));
     await logActivity(userId, 'save', 'job', jobId);
     res.json({ success: true, data: saved });
   } catch (error) {
@@ -201,7 +208,9 @@ export async function saveJob(req: Request, res: Response, next: NextFunction): 
 
 export async function unsaveJob(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {
-    await SavedJob.deleteOne({ userId: req.user!.userId, jobId: req.params.id });
+    const userId = req.user!.userId;
+    await SavedJob.deleteOne({ userId, jobId: req.params.id });
+    await cacheDel(CacheKey.dashboard(userId));
     res.json({ success: true, message: 'Job unsaved' });
   } catch (error) {
     next(error);

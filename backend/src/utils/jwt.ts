@@ -24,7 +24,12 @@ export function generateTwoFactorToken(userId: string): string {
 }
 
 export function verifyAccessToken(token: string): TokenPayload {
-  return jwt.verify(token, env.JWT_SECRET) as TokenPayload;
+  const payload = jwt.verify(token, env.JWT_SECRET);
+  if (typeof payload === 'string' || payload.purpose || typeof payload.userId !== 'string' ||
+      typeof payload.email !== 'string' || !['user', 'counselor', 'admin'].includes(payload.role)) {
+    throw new Error('Invalid access token');
+  }
+  return payload as TokenPayload;
 }
 
 export function verifyRefreshToken(token: string): TokenPayload {

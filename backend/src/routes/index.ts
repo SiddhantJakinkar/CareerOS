@@ -1,3 +1,4 @@
+import mongoose from 'mongoose';
 import { Router } from 'express';
 import authRoutes from './auth.routes.js';
 import profileRoutes from './profile.routes.js';
@@ -34,6 +35,11 @@ router.use('/chat', chatRoutes);
 router.use('/insights', insightsRoutes);
 router.use('/placement', placementRoutes);
 router.use('/video-interview', videoInterviewRoutes);
+
+router.get('/ready', (_req, res) => {
+  const ready = mongoose.connection.readyState === 1;
+  res.status(ready ? 200 : 503).json({ success: ready });
+});
 
 router.get('/health', (_req, res) => {
   res.json({ success: true, message: 'AI Placement Copilot API is running' });

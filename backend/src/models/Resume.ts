@@ -19,6 +19,7 @@ export interface IResume extends Document {
   publicId: string;
   rawText: string;
   analysis: IResumeAnalysis;
+  analyzedAt?: Date;
   isActive: boolean;
   generatedForJobId?: Types.ObjectId;
   createdAt: Date;
@@ -32,6 +33,7 @@ const resumeSchema = new Schema<IResume>(
     fileUrl: { type: String, required: true },
     publicId: { type: String, required: true },
     rawText: { type: String, default: '' },
+    analyzedAt: Date,
     analysis: {
       atsScore: { type: Number, default: 0 },
       missingKeywords: { type: [String], default: [] },
@@ -43,7 +45,7 @@ const resumeSchema = new Schema<IResume>(
       extractedExperience: { type: [String], default: [] },
       summary: { type: String, default: '' },
     },
-    isActive: { type: Boolean, default: true },
+    isActive: { type: Boolean, default: function (this: IResume) { return !this.generatedForJobId; } },
     generatedForJobId: { type: Schema.Types.ObjectId, ref: 'Job' },
   },
   { timestamps: true }

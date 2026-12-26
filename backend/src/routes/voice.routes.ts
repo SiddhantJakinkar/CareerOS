@@ -3,13 +3,13 @@ import { transcribeVoice, evaluateVoice, voiceEvaluateSchema } from '../controll
 import { validate } from '../middleware/validate.js';
 import { authenticate } from '../middleware/auth.js';
 import { uploadAudio } from '../middleware/upload.js';
-import { aiLimiter, uploadLimiter } from '../middleware/rateLimiter.js';
+import { aiLimiter, uploadLimiter, limitAttachedAudio } from '../middleware/rateLimiter.js';
 
 const router = Router();
 
 router.use(authenticate);
 
-router.post('/transcribe', uploadLimiter, uploadAudio.single('audio'), transcribeVoice);
-router.post('/evaluate', uploadLimiter, aiLimiter, uploadAudio.single('audio'), validate(voiceEvaluateSchema), evaluateVoice);
+router.post('/transcribe', uploadLimiter, aiLimiter, uploadAudio.single('audio'), transcribeVoice);
+router.post('/evaluate', aiLimiter, uploadAudio.single('audio'), limitAttachedAudio, validate(voiceEvaluateSchema), evaluateVoice);
 
 export default router;

@@ -28,7 +28,7 @@ router.get('/trending', getTrending);
 router.get('/latest', getLatest);
 router.get('/recommended', authenticate, getRecommended);
 router.get('/saved', authenticate, getSavedJobs);
-router.get('/:id', validateJobIdParam, getJob);
+router.get('/:id', optionalAuthenticate, validateJobIdParam, getJob);
 router.get('/:id/match', authenticate, validateJobIdParam, aiLimiter, getJobMatchAnalysis);
 router.post('/:id/save', authenticate, validateJobIdParam, saveJob);
 router.delete('/:id/save', authenticate, validateJobIdParam, unsaveJob);

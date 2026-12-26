@@ -72,6 +72,34 @@ export interface Profile {
   jobMatchScore: number;
 }
 
+export interface JobMatch {
+  weights: Record<'skillsMatch' | 'preferencesMatch' | 'educationMatch' | 'codingScore' | 'interviewScore' | 'locationMatch', number>;
+  totalScore: number;
+  skillsMatch: number;
+  preferencesMatch: number;
+  educationMatch: number;
+  locationMatch: number;
+  codingScore: number;
+  interviewScore: number;
+  reason: string;
+  matchedSkills: string[];
+  missingSkills: string[];
+}
+
+export interface JobDetails {
+  job: Job;
+  matchAnalysis: { algorithmic: JobMatch } | null;
+  practiceDomain?: { id: string; label: string };
+}
+
+export interface JobAdvice {
+  reason: string;
+  strengthAreas: string[];
+  recommendations: string[];
+  missingSkills: string[];
+  matchPercentage: number;
+}
+
 export interface Job {
   _id: string;
   title: string;
@@ -122,7 +150,10 @@ export interface Resume {
   fileUrl: string;
   rawText: string;
   analysis: ResumeAnalysis;
+  analyzedAt?: string;
+  previousAnalysis?: { fileName: string; atsScore: number; missingKeywords: string[] };
   isActive: boolean;
+  generatedForJobId?: string;
   createdAt: string;
 }
 
@@ -136,7 +167,27 @@ export interface Application {
   updatedAt: string;
 }
 
+export interface PracticeAnswer {
+  questionIndex: number;
+  question: string;
+  answer: string;
+  transcript?: string;
+  evaluation: {
+    score: number;
+    feedback: string;
+    improvements: string[];
+    strengths: string[];
+  };
+}
+
+export interface InterviewReview {
+  interview: Interview;
+  answers: PracticeAnswer[];
+}
+
 export interface Interview {
+  liveMeta?: { jobId?: string; companyName?: string; jobTitle?: string; maxQuestions?: number };
+  completedAt?: string;
   _id: string;
   type: string;
   domain: string;
@@ -192,10 +243,25 @@ export interface AssessmentHub {
   meta: AssessmentHubMeta;
 }
 
+export interface Roadmap {
+  _id: string;
+  targetRole: string;
+  progress: number;
+  skillGaps: string[];
+  weeks: Array<{
+    week: number;
+    title: string;
+    topics: string[];
+    resources: string[];
+    projects: string[];
+    completed: boolean;
+  }>;
+}
+
 export interface DashboardData {
   placementReadiness: number;
   scores: { ats: number; coding: number; interview: number; jobMatch: number };
-  resume: { atsScore: number; status: string; topSkills: string[] };
+  resume: { atsScore: number; status: 'not_uploaded' | 'pending' | 'analyzed'; topSkills: string[] };
   recommendedJobs: Job[];
   skillGaps: string[];
   codingProgress: unknown[];

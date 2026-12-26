@@ -92,13 +92,11 @@ export async function cacheGetOrSet<T>(
 
   const promise = factory()
     .then(async (value) => {
-      await cacheSet(key, value, ttlMs);
-      inflight.delete(key);
+      if (inflight.get(key) === promise) await cacheSet(key, value, ttlMs);
       return value;
     })
-    .catch((err) => {
-      inflight.delete(key);
-      throw err;
+    .finally(() => {
+      if (inflight.get(key) === promise) inflight.delete(key);
     });
 
   inflight.set(key, promise);

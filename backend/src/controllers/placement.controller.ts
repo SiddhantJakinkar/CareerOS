@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { Request, Response, NextFunction } from 'express';
 import { getPlacementOverview, getStudentDetail, getColleges } from '../services/placement.service.js';
-import { Profile } from '../models/Profile.js';
+import { User } from '../models/User.js';
 import { AppError } from '../middleware/errorHandler.js';
 
 export const overviewQuerySchema = z.object({
@@ -21,18 +21,16 @@ export function resolveCounselorCollege(
 }
 
 async function getScopedCollegeForStaff(req: Request): Promise<string | undefined> {
-  if (req.user?.role === 'admin') return undefined;
-  const staffProfile = await Profile.findOne({ userId: req.user!.userId })
-    .select('education.collegeName')
-    .lean();
-  return resolveCounselorCollege(req.user?.role, staffProfile?.education?.collegeName);
+  const staff = await User.findById(req.user!.userId).select('role assignedCollege').lean();
+  if (!staff || !['admin', 'counselor'].includes(staff.role)) throw new AppError('Forbidden', 403);
+  return resolveCounselorCollege(staff.role, staff.assignedCollege);
 }
 
 export async function getOverview(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {
     const scopedCollege = await getScopedCollegeForStaff(req);
     const college = scopedCollege ?? (req.query.college as string | undefined);
-    const overview = await getPlacementOverview(college, Boolean(scopedCollege));
+    const overview = await getPlacementOverview(college, true);
     res.json({ success: true, data: overview });
   } catch (error) {
     next(error);

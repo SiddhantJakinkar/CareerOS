@@ -1,3 +1,4 @@
+import { trusted } from 'mongoose';
 import { Chat, IChat } from '../models/Chat.js';
 import { Profile } from '../models/Profile.js';
 import { User } from '../models/User.js';
@@ -27,8 +28,8 @@ async function buildUserContext(userId: string): Promise<string> {
   const [profile, user, resume, applications] = await Promise.all([
     Profile.findOne({ userId }),
     User.findById(userId).select('name'),
-    Resume.findOne({ userId, isActive: true }).sort({ createdAt: -1 }),
-    Application.countDocuments({ userId }),
+    Resume.findOne({ userId, isActive: true, generatedForJobId: null }).sort({ createdAt: -1 }),
+    Application.countDocuments({ userId, status: trusted({ $ne: 'saved' }) }),
   ]);
 
   if (!profile) return 'No profile data available.';
@@ -82,13 +83,13 @@ export async function sendMessage(
   message: string,
   chatId?: string
 ): Promise<{ chat: IChat; reply: string }> {
-  let chat: IChat | null = null;
+  let chat: IChat | null;
 
   if (chatId) {
     chat = await Chat.findOne({ _id: chatId, userId });
     if (!chat) throw new AppError('Conversation not found', 404);
   } else {
-    chat = await Chat.create({
+    chat = new Chat({
       userId,
       title: generateTitle(message),
       messages: [],

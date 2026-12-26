@@ -1,3 +1,4 @@
+import { trusted } from 'mongoose';
 import crypto from 'crypto';
 import { z } from 'zod';
 import { Request, Response, NextFunction } from 'express';
@@ -261,7 +262,7 @@ export async function refresh(req: Request, res: Response, next: NextFunction): 
     const csrfToken = generateCsrfToken();
     setAuthCookies(res, newRefreshToken, csrfToken);
 
-    res.json({ success: true, data: { accessToken, csrfToken } });
+    res.json({ success: true, data: { accessToken, csrfToken, user: serializeUser(user) } });
   } catch (error) {
     next(error);
   }
@@ -290,7 +291,7 @@ export async function verifyEmail(req: Request, res: Response, next: NextFunctio
     const hashed = crypto.createHash('sha256').update(token).digest('hex');
     const user = await User.findOne({
       emailVerificationToken: hashed,
-      emailVerificationExpires: { $gt: new Date() },
+      emailVerificationExpires: trusted({ $gt: new Date() }),
     }).select('+emailVerificationToken +emailVerificationExpires');
 
     if (!user) throw new AppError('Invalid or expired verification link', 400);

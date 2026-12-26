@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { motion, useSpring, useTransform } from 'framer-motion';
+import { motion, useReducedMotion, useSpring, useTransform } from 'framer-motion';
 import { cn } from '@/lib/utils';
 
 interface AnimatedCounterProps {
@@ -9,6 +9,7 @@ interface AnimatedCounterProps {
 }
 
 export function AnimatedCounter({ value, suffix = '', className }: AnimatedCounterProps) {
+  const reduced = useReducedMotion();
   const spring = useSpring(0, { stiffness: 100, damping: 30 });
   const display = useTransform(spring, (v) => Math.round(v));
   const [current, setCurrent] = useState(0);
@@ -20,10 +21,13 @@ export function AnimatedCounter({ value, suffix = '', className }: AnimatedCount
   }, [value, spring, display]);
 
   return (
-    <motion.span className={className}>
-      {current}
+    <span className={className}>
+      <span className="sr-only">{value}{suffix}</span>
+      <motion.span aria-hidden>
+      {reduced ? value : current}
       {suffix}
-    </motion.span>
+      </motion.span>
+    </span>
   );
 }
 
@@ -35,13 +39,14 @@ interface CircularProgressProps {
 }
 
 export function CircularProgress({ value, size = 120, strokeWidth = 8, className }: CircularProgressProps) {
+  const reduced = useReducedMotion();
   const radius = (size - strokeWidth) / 2;
   const circumference = 2 * Math.PI * radius;
   const offset = circumference - (value / 100) * circumference;
 
   return (
     <div className={cn('relative', className)} style={{ width: size, height: size }}>
-      <svg width={size} height={size} className="-rotate-90">
+      <svg aria-hidden width={size} height={size} className="-rotate-90">
         <circle
           cx={size / 2}
           cy={size / 2}
@@ -61,7 +66,7 @@ export function CircularProgress({ value, size = 120, strokeWidth = 8, className
           strokeDasharray={circumference}
           initial={{ strokeDashoffset: circumference }}
           animate={{ strokeDashoffset: offset }}
-          transition={{ duration: 1.5, ease: 'easeOut' }}
+          transition={{ duration: reduced ? 0 : 1.5, ease: 'easeOut' }}
         />
       </svg>
       <div
@@ -73,16 +78,3 @@ export function CircularProgress({ value, size = 120, strokeWidth = 8, className
     </div>
   );
 }
-
-export const pageVariants = {
-  initial: { opacity: 0, y: 20 },
-  animate: { opacity: 1, y: 0 },
-  exit: { opacity: 0, y: -20 },
-};
-
-export const pageTransition = { duration: 0.3, ease: 'easeOut' };
-
-export const cardHover = {
-  whileHover: { scale: 1.02, y: -4 },
-  transition: { duration: 0.3 },
-};

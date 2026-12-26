@@ -1,16 +1,30 @@
+import { Job, type IJob } from '../models/Job.js';
+import { buildIndiaLocationMongoQuery } from '../constants/indiaJobs.js';
 import { Profile, IProfile } from '../models/Profile.js';
 import { Resume } from '../models/Resume.js';
 import { CodingResult } from '../models/CodingResult.js';
 import { Interview } from '../models/Interview.js';
 import { logger } from '../utils/logger.js';
 import { getAllSkillsFromProfile, getReadinessWeights, isTechStream } from '../constants/academicStreams.js';
-import { invalidateUserCaches } from '../utils/cache.js';
+import { CacheKey, cacheDel, invalidateUserCaches } from '../utils/cache.js';
 
 export function getAllSkills(profile: IProfile): string[] {
   return getAllSkillsFromProfile(profile);
 }
 
+const techWeights = { skillsMatch: 40, preferencesMatch: 20, educationMatch: 15, codingScore: 10, interviewScore: 10, locationMatch: 5 };
+const otherWeights = { ...techWeights, skillsMatch: 45, codingScore: 5 };
+
+function normalizedWords(value: string) {
+  return value.toLowerCase().replace(/[^\p{L}\p{N}+#]+/gu, ' ').trim();
+}
+
+function includesPhrase(text: string, phrase: string) {
+  return !!phrase && (' ' + text + ' ').includes(' ' + phrase + ' ');
+}
+
 export interface MatchScoreBreakdown {
+  weights: typeof techWeights;
   skillsMatch: number;
   preferencesMatch: number;
   educationMatch: number;
@@ -18,6 +32,7 @@ export interface MatchScoreBreakdown {
   interviewScore: number;
   locationMatch: number;
   totalScore: number;
+  matchedSkills: string[];
   missingSkills: string[];
   reason: string;
 }
@@ -30,30 +45,30 @@ export function calculateJobMatch(
   jobType: string,
   jobWorkMode: string
 ): MatchScoreBreakdown {
-  const userSkills = getAllSkills(profile).map((s) => s.toLowerCase());
-  const requiredSkills = jobSkills.map((s) => s.toLowerCase());
+  const userSkills = new Set(getAllSkills(profile).map((s) => s.trim().toLowerCase()).filter(Boolean));
+  const requiredSkills = [...new Set(jobSkills.map((s) => s.trim().toLowerCase()).filter(Boolean))];
 
-  let skillsMatch = 0;
+  let skillsMatch: number;
   const matchedSkills: string[] = [];
   const missingSkills: string[] = [];
 
   if (requiredSkills.length > 0) {
     for (const skill of requiredSkills) {
-      if (userSkills.some((us) => us.includes(skill) || skill.includes(us))) {
+      if (userSkills.has(skill)) {
         matchedSkills.push(skill);
       } else {
         missingSkills.push(skill);
       }
     }
-    skillsMatch = (matchedSkills.length / requiredSkills.length) * 100;
+    skillsMatch = Math.round((matchedSkills.length / requiredSkills.length) * 100);
   } else {
     skillsMatch = 50;
   }
 
   let preferencesMatch = 0;
   const prefs = profile.careerPreferences;
-  const targetRole = (prefs?.targetRole ?? '').toLowerCase();
-  if (targetRole && jobTitle.toLowerCase().includes(targetRole)) {
+  const targetRole = normalizedWords(prefs?.targetRole ?? '');
+  if (includesPhrase(normalizedWords(jobTitle), targetRole)) {
     preferencesMatch += 50;
   }
   if (prefs?.jobType === jobType) preferencesMatch += 25;
@@ -69,49 +84,91 @@ export function calculateJobMatch(
   const interviewScore = profile.interviewScore || 0;
 
   let locationMatch = 50;
-  const preferred = (prefs?.preferredLocations ?? []).map((l) => l.toLowerCase());
-  if (preferred.some((l) => jobLocation.toLowerCase().includes(l) || l.includes(jobLocation.toLowerCase()))) {
+  const preferred = (prefs?.preferredLocations ?? []).map(normalizedWords).filter(Boolean);
+  const location = normalizedWords(jobLocation);
+  if (location && preferred.some(l => includesPhrase(location, l) || includesPhrase(l, location))) {
     locationMatch = 100;
   } else if (jobWorkMode === 'remote') {
     locationMatch = 90;
   }
 
-  const codingWeight = isTechStream(profile.academicStream) ? 0.1 : 0.05;
-  const skillsWeight = isTechStream(profile.academicStream) ? 0.4 : 0.45;
-
-  const totalScore = Math.round(
-    skillsMatch * skillsWeight +
-      preferencesMatch * 0.2 +
-      educationMatch * 0.15 +
-      codingScore * codingWeight +
-      interviewScore * 0.1 +
-      locationMatch * 0.05
-  );
+  const weights = isTechStream(profile.academicStream) ? techWeights : otherWeights;
+  const factors = { skillsMatch, preferencesMatch, educationMatch, codingScore, interviewScore, locationMatch };
+  const weightedSum = (Object.keys(weights) as Array<keyof typeof weights>)
+    .reduce((sum, key) => sum + factors[key] * weights[key], 0);
+  const totalScore = Math.round(weightedSum / 100);
 
   const reasons: string[] = [];
   if (matchedSkills.length > 0) reasons.push(`Skills match: ${matchedSkills.slice(0, 3).join(', ')}`);
   if (preferencesMatch >= 50) reasons.push('Career preferences aligned');
-  if (locationMatch >= 90) reasons.push('Location preference matched');
+  if (locationMatch === 100) reasons.push('Location preference matched');
+  else if (locationMatch === 90) reasons.push('Remote role');
 
   return {
-    skillsMatch: Math.round(skillsMatch),
+    weights,
+    skillsMatch,
     preferencesMatch: Math.round(preferencesMatch),
     educationMatch: Math.round(educationMatch),
     codingScore,
     interviewScore,
     locationMatch: Math.round(locationMatch),
     totalScore,
+    matchedSkills,
     missingSkills,
     reason: reasons.join('. ') || 'Based on profile analysis',
   };
+}
+
+export function readinessScore(profile: IProfile): number {
+  const weights = getReadinessWeights(profile.academicStream);
+  return Math.round(
+    profile.atsScore * weights.ats +
+      profile.codingScore * weights.assessment +
+      profile.interviewScore * weights.interview +
+      profile.jobMatchScore * weights.jobMatch
+  );
+}
+
+type RankedJob = Pick<IJob, 'title' | 'skills' | 'location' | 'jobType' | 'workMode'> & { matchScore: MatchScoreBreakdown };
+
+export async function rankedJobs(profile: IProfile, summaryOnly = false): Promise<RankedJob[]> {
+  const query = Job.find(buildIndiaLocationMongoQuery('India')).sort({ postedAt: -1, _id: -1 }).limit(100);
+  if (summaryOnly) query.select('title skills location jobType workMode');
+  const jobs = await query.lean();
+  return jobs.map(job => ({
+    ...job,
+    matchScore: calculateJobMatch(profile, job.skills ?? [], job.title, job.location, job.jobType, job.workMode),
+  })).sort((a, b) => b.matchScore.totalScore - a.matchScore.totalScore);
+}
+
+function applyMatch(profile: IProfile, matches: RankedJob[]) {
+  profile.jobMatchScore = matches[0]?.matchScore.totalScore ?? 0;
+  profile.placementReadinessScore = readinessScore(profile);
+}
+
+// Recommendations, the dashboard and progress reports should agree after a job catalog change.
+export async function syncRecommendationScores(profile: IProfile, matches: RankedJob[]) {
+  const { jobMatchScore, placementReadinessScore } = profile;
+  applyMatch(profile, matches);
+  if (jobMatchScore === profile.jobMatchScore && placementReadinessScore === profile.placementReadinessScore) return;
+  await profile.save();
+  const id = profile.userId.toString();
+  await Promise.all([cacheDel(CacheKey.dashboard(id)), cacheDel(CacheKey.profile(id))]);
+}
+
+export async function refreshProfileScores(profile: IProfile) {
+  applyMatch(profile, await rankedJobs(profile, true));
+  await profile.save();
+  await invalidateUserCaches(profile.userId.toString());
+  return profile.placementReadinessScore;
 }
 
 export async function updatePlacementReadiness(userId: string): Promise<number> {
   const profile = await Profile.findOne({ userId });
   if (!profile) return 0;
 
-  const latestResume = await Resume.findOne({ userId, isActive: true }).sort({ createdAt: -1 });
-  if (latestResume?.analysis?.atsScore) {
+  const latestResume = await Resume.findOne({ userId, isActive: true, generatedForJobId: null }).sort({ createdAt: -1 });
+  if (latestResume?.analysis?.atsScore != null) {
     profile.atsScore = latestResume.analysis.atsScore;
   }
 
@@ -125,18 +182,7 @@ export async function updatePlacementReadiness(userId: string): Promise<number> 
     profile.interviewScore = latestInterview.overallScore;
   }
 
-  const weights = getReadinessWeights(profile.academicStream);
-  const score = Math.round(
-    profile.atsScore * weights.ats +
-      profile.codingScore * weights.assessment +
-      profile.interviewScore * weights.interview +
-      profile.jobMatchScore * weights.jobMatch
-  );
-  profile.placementReadinessScore = score;
-  await profile.save();
-  await invalidateUserCaches(userId);
-
-  return score;
+  return refreshProfileScores(profile);
 }
 
 export async function logActivity(

@@ -100,7 +100,7 @@ export async function prepareAutoApply(userId: string, jobId: string) {
   const { profile, context } = await getProfileContext(userId);
 
   const [resume, coverLetter] = await Promise.all([
-    Resume.findOne({ userId, isActive: true }).sort({ createdAt: -1 }),
+    Resume.findOne({ userId, isActive: true, generatedForJobId: null }).sort({ createdAt: -1 }),
     CoverLetter.findOne({ userId, jobId }),
   ]);
 

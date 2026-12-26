@@ -4,7 +4,10 @@ import { cacheDel, cacheGetOrSet, CacheKey, CacheTTL } from '../utils/cache.js';
 
 export async function getNotifications(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {
-    const notifications = await Notification.find({ userId: req.user!.userId })
+    const notifications = await Notification.find({
+      userId: req.user!.userId,
+      ...(req.query.unread === '1' ? { isRead: false } : {}),
+    })
       .sort({ createdAt: -1 })
       .limit(50);
     res.json({ success: true, data: notifications });
