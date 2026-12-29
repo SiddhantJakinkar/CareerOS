@@ -155,6 +155,8 @@ html { scroll-padding-top: 84px }
   button:enabled { border: 1px solid ButtonText }
 }
 @media (prefers-reduced-motion: no-preference) {
-  .app-content > :first-child { animation: page-in .22s ease-out }
+  .app-content > :first-child, .reveal-panel { animation: page-in .22s ease-out }
+  .score-ring { animation: fill-score .8s ease-out; transition: stroke-dashoffset .4s ease-out }
+  @keyframes fill-score { from { stroke-dashoffset: 100 } }
   @keyframes page-in { from { opacity: .5; translate: 0 4px } }
 }

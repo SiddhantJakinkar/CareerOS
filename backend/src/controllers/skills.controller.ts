@@ -1,4 +1,4 @@
-import { cacheDel, CacheKey } from '../utils/cache.js';
+import { invalidateDashboard } from '../utils/cache.js';
 import { z } from 'zod';
 import { Request, Response, NextFunction } from 'express';
 import { Profile } from '../models/Profile.js';
@@ -50,7 +50,7 @@ export async function getSkillGap(req: Request, res: Response, next: NextFunctio
       score: analysis.matchPercentage,
     });
 
-    await cacheDel(CacheKey.dashboard(userId));
+    await invalidateDashboard(userId);
     res.json({ success: true, data: analysis });
   } catch (error) {
     next(error);

@@ -98,6 +98,14 @@ function Setup({ profile, jobId, mode, listing, live, setLive }: {
 }) {
   const navigate = useNavigate();
   const client = useQueryClient();
+  // BrowserRouter updates the URL before React finishes rendering the navigation.
+  // Preserve a job or mode selected a moment earlier, even in the same event loop.
+  function changeSetting(key: 'mode' | 'jobId', value: string) {
+    const params = new URLSearchParams(window.location.search);
+    if (value) params.set(key, value);
+    else params.delete(key);
+    navigate({ search: params.toString() }, { replace: true });
+  }
   const [count, setCount] = useState(5);
   const [selection, setDomain] = useState<string>();
   const saved = useQuery({
@@ -131,7 +139,7 @@ function Setup({ profile, jobId, mode, listing, live, setLive }: {
         <legend className="mb-5 text-xl font-bold tracking-tight">Set up your interview</legend>
         <div className="grid grid-cols-3 gap-2 sm:gap-3" role="group" aria-label="Interview mode">
           {modes.map(({ icon: Icon, ...item }) => <button type="button" key={item.id} aria-pressed={mode.id === item.id}
-            onClick={() => navigate('?mode=' + item.id + (jobId ? '&jobId=' + jobId : ''), { replace: true })}
+            onClick={() => changeSetting('mode', item.id)}
             className={cn('relative flex min-w-0 flex-col items-center gap-2 rounded-2xl border px-1 py-4 text-sm text-text-secondary sm:items-start sm:px-4',
               mode.id === item.id ? 'border-primary bg-primary/5 text-primary ring-1 ring-primary' : 'border-border hover:bg-surface-hover')}>
             <Icon size={22} />
@@ -150,7 +158,7 @@ function Setup({ profile, jobId, mode, listing, live, setLive }: {
           <select id="practice-job" className="mt-2 h-12 w-full rounded-xl border border-border bg-surface px-3 text-sm"
             value={jobId || ''} onChange={e => {
               setDomain(undefined);
-              navigate('?mode=' + mode.id + (e.target.value ? '&jobId=' + e.target.value : ''), { replace: true });
+              changeSetting('jobId', e.target.value);
             }}>
             <option value="">General practice</option>
             {choices.map(j => <option key={j._id} value={j._id}>{j.title} · {j.company}</option>)}

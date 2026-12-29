@@ -77,7 +77,7 @@ export default function SkillGapPage() {
       {analysis && result && (
         <section aria-label="Skill analysis results" className="space-y-5">
           <Card className="flex flex-wrap items-center gap-6">
-            <CircularProgress value={analysis.matchPercentage} size={104} />
+            <CircularProgress label="Skill match" value={analysis.matchPercentage} size={104} />
             <div className="min-w-0 flex-[1_1_200px]">
               <p className="text-sm font-semibold text-primary">Skill match</p>
               <h2 className="mt-1 text-2xl font-bold">{result.role}</h2>

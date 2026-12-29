@@ -1,6 +1,6 @@
 import { Link } from 'react-router-dom';
 import { ArrowRight, ChartNoAxesCombined } from 'lucide-react';
-import { AreaChart, Area, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
+import { ScorePlot } from './ScorePlot';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { cn, formatDate } from '@/lib/utils';
@@ -17,8 +17,6 @@ export function ScoreHistory({ entries, type, onChange }: {
   const change = latest && previous ? latest.score - previous.score : null;
   const best = points.reduce((high, row) => Math.max(high, row.score), 0);
   const singleDay = latest && formatDate(latest.date) === formatDate(points[0].date);
-  const label = new Intl.DateTimeFormat('en-US', singleDay
-    ? { hour: 'numeric', minute: '2-digit' } : { month: 'short', day: 'numeric' });
   return <Card className="flex flex-col">
     <div className="flex flex-wrap items-center justify-between gap-3">
       <h2 className="text-xl font-bold">Score history</h2>
@@ -45,32 +43,7 @@ export function ScoreHistory({ entries, type, onChange }: {
           <div>Attempts<strong className="mt-1 block text-xl text-text-primary">{points.length}</strong></div>
         </div>
       </div>
-      {points.length > 1 ? <div className="h-[190px] min-w-0" role="group" aria-label={current.title + ' scores from oldest to newest'}>
-        <ResponsiveContainer width="100%" height="100%" initialDimension={{ width: 270, height: 190 }}>
-          <AreaChart data={points} margin={{ left: -21, right: 23, top: 6 }}>
-            <defs>
-              <linearGradient id="history-fill" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0%" stopColor={current.color} stopOpacity={0.23} />
-                <stop offset="100%" stopColor={current.color} stopOpacity={0.015} />
-              </linearGradient>
-            </defs>
-            <CartesianGrid stroke="var(--color-border)" strokeDasharray="4 4" vertical={false} />
-            <XAxis dataKey="date" tickFormatter={value => label.format(new Date(value))}
-              interval="preserveStartEnd" minTickGap={20} tickMargin={9} tickLine={false} axisLine={false} fontSize={12} stroke="var(--color-text-muted)" />
-            <YAxis domain={[0, 100]} ticks={[0, 25, 50, 75, 100]} fontSize={12} tickLine={false} axisLine={false} stroke="var(--color-text-muted)" />
-            <Tooltip content={({ active, payload }) => {
-              const item = payload?.[0]?.payload as Entry | undefined;
-              return active && item ? <div className="glass-card max-w-48 p-3 text-sm">
-                <p className="text-xs text-text-muted">{formatDate(item.date)} · {new Date(item.date).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}</p>
-                <strong>{item.title} · {item.score}%</strong>
-              </div> : null;
-            }} />
-            <Area name="Score" type="linear" dataKey="score" stroke={current.color} strokeWidth={2.5}
-              isAnimationActive={false} dot={points.length < 25 ? { r: 3.5, strokeWidth: 2, fill: 'var(--color-surface)' } : false}
-              fill="url(#history-fill)" />
-          </AreaChart>
-        </ResponsiveContainer>
-      </div> : <div className="my-auto rounded-2xl bg-background p-5">
+      {points.length > 1 ? <ScorePlot key={type} points={points} {...current} singleDay={!!singleDay} /> : <div className="my-auto rounded-2xl bg-background p-5">
         <p className="font-semibold">{latest.title} · {formatDate(latest.date)}</p>
         <p className="mt-1 text-sm text-text-muted">Two scores in this period are needed to show a trend.</p>
       </div>}

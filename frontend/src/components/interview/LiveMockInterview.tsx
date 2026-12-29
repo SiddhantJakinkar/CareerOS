@@ -2,12 +2,11 @@ import { useNavigate } from 'react-router-dom';
 import { useInterviewRefresh } from '@/hooks/useInterviewRefresh';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useMutation, useQuery } from '@tanstack/react-query';
-import { motion } from 'framer-motion';
 import { toast } from 'sonner';
 import { isAxiosError } from 'axios';
 import { Mic, Bot, Clock, CheckCircle2, Loader2, Volume2, Target, Lightbulb, TrendingUp, Sparkles, Briefcase, MapPin } from 'lucide-react';
 import { interviewApi, jobApi, voiceApi } from '@/services/endpoints';
-import { getErrorMessage } from '@/services/api';
+import { getErrorMessage, isWhisperQuotaError } from '@/services/api';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -133,6 +132,7 @@ export function LiveMockInterview({
   const [maxQuestions, setMaxQuestions] = useState(inviteMaxQuestions ?? 6);
   const [useGemini, setUseGemini] = useState(false);
   const [startError, setStartError] = useState('');
+  const [whisperQuota, setWhisperQuota] = useState(false);
   const [problem, setProblem] = useState('');
   const [transcribing, setTranscribing] = useState(false);
   const [pendingAudio, setPendingAudio] = useState<Blob>();
@@ -294,6 +294,7 @@ export function LiveMockInterview({
 
     setPendingAudio(undefined);
     setProblem('');
+    setWhisperQuota(false);
     setPhase('listening');
     setTimeLeft(config?.questionTimeSeconds ?? QUESTION_TIME);
     transcriptRef.current = '';
@@ -517,6 +518,7 @@ export function LiveMockInterview({
           navigate('/ai-interview?session=' + interviewId, { replace: true });
           return;
         }
+        setWhisperQuota(isWhisperQuotaError(e));
         setProblem(getErrorMessage(e));
         setPhase('recover');
       } finally {
@@ -746,13 +748,18 @@ export function LiveMockInterview({
                     transcriptRef.current = e.target.value;
                     setLiveTranscript(e.target.value);
                   }} />
+                {pendingAudio && !liveTranscript.trim() && whisperQuota && !useGemini &&
+                  <Button className="h-auto min-h-12 w-full whitespace-normal" disabled={transcribing}
+                    onClick={() => { setUseGemini(true); void transcribePending(); }}>
+                    Use Gemini for this clip and round
+                  </Button>}
                 {pendingAudio && !liveTranscript.trim() && <Button className="h-auto min-h-12 w-full whitespace-normal"
                   loading={transcribing} variant="secondary" onClick={transcribePending}>
                   {useGemini ? 'Retry with Gemini' : 'Transcribe clip with Gemini'}
                 </Button>}
                 {liveTranscript.trim() ? <Button className="w-full" disabled={transcribing}
                   onClick={() => submitTurn({})}>Submit answer</Button>
-                  : pendingAudio && !useGemini && <Button className="w-full" disabled={transcribing}
+                  : pendingAudio && !useGemini && !whisperQuota && <Button className="w-full" disabled={transcribing}
                     onClick={() => submitTurn({})}>Retry with Whisper</Button>}
                 <Button className="w-full" variant="secondary" disabled={transcribing} onClick={startListeningPhase}>Record again</Button>
               </div> : <div className="min-h-[140px] rounded-xl bg-surface-hover p-4 text-sm text-text-secondary">
@@ -799,7 +806,7 @@ export function LiveMockInterview({
       )}
 
       {phase === 'complete' && report && (
-        <motion.div initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} className="space-y-6">
+        <div className="reveal-panel space-y-6">
           <Card className="border-success/30 bg-success/5">
             <CardContent className="py-8 text-center">
               <CheckCircle2 className="mx-auto mb-3 h-12 w-12 text-success" />
@@ -811,7 +818,7 @@ export function LiveMockInterview({
                 </p>
               )}
               <p className="mt-2 text-sm text-text-muted">Here is your overall performance review</p>
-              <CircularProgress value={report.interview.overallScore} size={100} className="mx-auto mt-4" />
+              <CircularProgress label="Interview score" value={report.interview.overallScore} size={100} className="mx-auto mt-4" />
               <p className="mt-2 text-lg font-semibold text-primary">{report.interview.overallScore}% Overall</p>
             </CardContent>
           </Card>
@@ -955,7 +962,7 @@ export function LiveMockInterview({
           <Button size="lg" onClick={() => inviteToken ? navigate('/reports') : window.location.reload()}>
             {inviteToken ? 'View reports' : 'Start New Interview'}
           </Button>
-        </motion.div>
+        </div>
       )}
     </div>
   );

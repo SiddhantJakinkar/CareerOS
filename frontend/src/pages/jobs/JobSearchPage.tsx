@@ -5,7 +5,7 @@ import { toast } from 'sonner';
 import { jobApi } from '@/services/endpoints';
 import { useAuthStore } from '@/store';
 import { getErrorMessage } from '@/services/api';
-import { INDIA_CITIES, getDefaultIndiaLocation } from '@/lib/indiaJobs';
+import { INDIA_CITIES, getDefaultIndiaLocation, isJobClosed } from '@/lib/indiaJobs';
 import { Card } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -44,7 +44,7 @@ function JobCard({ job, saved }: { job: Job; saved?: boolean }) {
           <p className="font-semibold">{job.company}</p>
           <p className="flex items-center gap-1 text-sm text-text-muted"><MapPin size={14} className="shrink-0" /> {job.location}</p>
         </div>
-        <Button variant="ghost" size="icon" className="ml-auto shrink-0" disabled={saved === undefined || toggle.isPending}
+        <Button variant="ghost" size="icon" className="ml-auto shrink-0" disabled={saved === undefined || toggle.isPending || (!saved && isJobClosed(job))}
           aria-label={(saved ? 'Unsave ' : 'Save ') + job.title} aria-pressed={saved} onClick={() => toggle.mutate()}>
           <Bookmark size={19} className={saved ? 'fill-current text-primary' : ''} />
         </Button>

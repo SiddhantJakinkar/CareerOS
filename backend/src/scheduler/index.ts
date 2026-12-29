@@ -1,29 +1,26 @@
 import cron from 'node-cron';
-import { fetchAllJobs, isJobSyncRunning } from '../jobs/jobFetcher.js';
+import { fetchAllJobs } from '../jobs/jobFetcher.js';
 import { logger } from '../utils/logger.js';
 
-const SYNC_CRON = '*/30 * * * *';
+export function startScheduler() {
+  let stopped = false;
+  let active: Promise<void> | undefined;
+  function sync() {
+    if (stopped || active) return;
+    active = fetchAllJobs()
+      .then(() => undefined)
+      .catch(error => { logger.error('Job sync failed', { error }); })
+      .finally(() => { active = undefined; });
+  }
 
-export function startScheduler(): void {
-  cron.schedule(SYNC_CRON, async () => {
-    if (isJobSyncRunning()) {
-      logger.warn('Skipping scheduled job sync — previous run still active');
-      return;
-    }
-    logger.info('Starting scheduled job sync (every 30 minutes)');
-    try {
-      await fetchAllJobs();
-    } catch (error) {
-      logger.error('Scheduled job sync failed', { error });
-    }
-  });
-
-  // Defer first sync so API routes (dashboard, etc.) respond immediately on startup
-  setTimeout(() => {
-    fetchAllJobs().catch((error) => {
-      logger.error('Initial job sync failed', { error });
-    });
-  }, 15_000);
-
+  const task = cron.schedule('*/30 * * * *', sync);
+  const initial = setTimeout(sync, 15_000);
   logger.info('Scheduler started — job sync runs every 30 minutes');
+
+  return async function stopScheduler() {
+    stopped = true;
+    clearTimeout(initial);
+    task.stop();
+    await active;
+  };
 }

@@ -66,7 +66,7 @@ for (const width of [320, 390, 1440]) {
     let videoTurns = 0;
     let savedLiveIndex = 0;
     let practiceSubmissions = 0;
-    const quotaError = { status: 429, json: { message: 'Transcription quota exhausted. Type your answer to continue.' } };
+    const quotaError = { status: 429, json: { code: 'WHISPER_QUOTA', message: 'Whisper quota exhausted. Type your answer to continue.' } };
     const voiceProviders: string[] = [];
     page.on('pageerror', error => errors.push(error.message));
     await page.route('**/api/**', route => {
@@ -188,7 +188,10 @@ for (const width of [320, 390, 1440]) {
         if (width === 320) {
           await expect(page.getByRole('alert').filter({ hasText: 'quota exhausted' })).toBeVisible();
           expect(voiceProviders).toEqual(['whisper']);
-          await page.getByRole('button', { name: 'Transcribe clip with Gemini' }).click();
+          await expect(page.getByRole('button', { name: 'Retry with Whisper' })).toHaveCount(0);
+          await expect(page.getByRole('button', { name: 'Transcribe clip with Gemini' })).toBeVisible();
+          await page.getByRole('button', { name: 'Use Gemini for this clip and round' }).click();
+          await expect(page.getByRole('checkbox', { name: /Use Gemini instead of Whisper/ })).toBeChecked();
         } else {
           await page.getByRole('button', { name: 'Retry with Whisper' }).click();
         }
@@ -269,6 +272,8 @@ for (const width of [320, 390, 1440]) {
     if (width === 390) {
       await expect(page.getByText(/Timer paused/)).toBeVisible();
       await expect(page.getByRole('button', { name: 'Transcribe clip with Gemini' })).toBeVisible();
+      await expect(page.getByRole('button', { name: 'Use Gemini for this clip and round' })).toBeVisible();
+      await expect(page.getByRole('button', { name: 'Retry with Whisper' })).toHaveCount(0);
       await page.getByLabel('Edit or type your answer').fill('I typed this answer.');
       await page.getByRole('button', { name: 'Submit answer' }).click();
     }

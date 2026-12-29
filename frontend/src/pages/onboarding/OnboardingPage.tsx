@@ -1,6 +1,5 @@
-import { useState } from 'react';
+import { useLayoutEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { motion, AnimatePresence } from 'framer-motion';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -28,6 +27,9 @@ export default function OnboardingPage() {
   const setUser = useAuthStore((s) => s.setUser);
   const user = useAuthStore((s) => s.user);
   const [step, setStep] = useState(0);
+  useLayoutEffect(() => {
+    window.scrollTo({ top: 0, behavior: 'instant' });
+  }, [step]);
   const [loading, setLoading] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [fileName, setFileName] = useState('');
@@ -134,8 +136,7 @@ export default function OnboardingPage() {
         </ol>
       </div>
 
-      <AnimatePresence mode="wait">
-        <motion.div key={step} onAnimationStart={() => window.scrollTo({ top: 0, behavior: 'instant' })} initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -20 }}>
+        <div key={step} className="reveal-panel">
           <Card>
             <CardHeader>
               <span className="text-xs font-semibold text-primary" aria-live="polite">Step {step + 1} of {STEPS.length}</span>
@@ -239,8 +240,7 @@ export default function OnboardingPage() {
               </div>
             </CardContent>
           </Card>
-        </motion.div>
-      </AnimatePresence>
+        </div>
     </main>
   );
 }

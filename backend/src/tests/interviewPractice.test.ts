@@ -274,7 +274,7 @@ it('keeps a Whisper quota failure actionable and only sends audio to Gemini on r
   const file = { originalname: 'recording.webm', mimetype: 'audio/webm', buffer: Buffer.from([0x1a, 0x45, 0xdf, 0xa3]) };
   const json = t.mock.fn();
   const send = (provider?: string) => transcribeVoice(Object.assign(req({ provider }), { file }), { json } as unknown as Response, fail);
-  await assert.rejects(send(), { statusCode: 429, message: /quota exhausted/ });
+  await assert.rejects(send(), { statusCode: 429, code: 'WHISPER_QUOTA', message: /quota exhausted/ });
   assert.equal(gemini.mock.callCount(), 0);
   await send('gemini');
   assert.equal(gemini.mock.callCount(), 1);
@@ -375,10 +375,12 @@ it('invalidates an old dashboard on a recommendation change and repairs stale re
   const job = new Job({ title: 'Developer', location: 'Pune', skills: ['SQL'] });
   const save = t.mock.method(profile, 'save', async () => profile);
   t.mock.method(Job, 'find', () => ({ sort() { return this; }, limit() { return this; }, lean: async () => [job.toObject()] }));
+  await cacheSet(CacheKey.dashboardSummary(userId), { old: true }, 30000);
   await cacheSet(CacheKey.dashboard(userId), { old: true }, 30000);
   await cacheSet(CacheKey.profile(userId), { old: true }, 30000);
   const jobs = await getRecommendedJobs(userId, 5, profile);
   assert.equal(profile.jobMatchScore, jobs[0].matchScore?.totalScore);
+  assert.equal(await cacheGet(CacheKey.dashboardSummary(userId)), undefined);
   assert.equal(await cacheGet(CacheKey.dashboard(userId)), undefined);
   assert.equal(await cacheGet(CacheKey.profile(userId)), undefined);
   profile.placementReadinessScore = 0;

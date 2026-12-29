@@ -11,6 +11,7 @@ export interface IAnswerSubmission {
 export interface ICodingResult extends Document {
   userId: Types.ObjectId;
   testId: Types.ObjectId;
+  attemptId?: string;
   category: string;
   score: number;
   maxScore: number;
@@ -28,6 +29,7 @@ const codingResultSchema = new Schema<ICodingResult>(
   {
     userId: { type: Schema.Types.ObjectId, ref: 'User', required: true, index: true },
     testId: { type: Schema.Types.ObjectId, ref: 'CodingTest', required: true },
+    attemptId: String,
     category: { type: String, required: true },
     score: { type: Number, default: 0 },
     maxScore: { type: Number, default: 100 },
@@ -41,7 +43,8 @@ const codingResultSchema = new Schema<ICodingResult>(
         timeSpent: Number,
       },
     ],
-    topicAnalysis: { type: Map, of: Object, default: {} },
+    // This complete record is computed by the grader. A Mongoose Map rejects labels like "Node.js".
+    topicAnalysis: { type: Schema.Types.Mixed, default: () => ({}) },
     weakAreas: { type: [String], default: [] },
     recommendations: { type: [String], default: [] },
     timeTaken: { type: Number, default: 0 },
@@ -51,5 +54,9 @@ const codingResultSchema = new Schema<ICodingResult>(
 );
 
 codingResultSchema.index({ userId: 1, completedAt: -1 });
+// Old attempts have no key. New clients reuse one key for every delivery of the same attempt.
+codingResultSchema.index({ userId: 1, attemptId: 1 }, {
+  unique: true, partialFilterExpression: { attemptId: { $type: 'string' } },
+});
 
 export const CodingResult = mongoose.model<ICodingResult>('CodingResult', codingResultSchema);

@@ -2,7 +2,6 @@ import { Brand } from '@/components/Brand';
 import { Link, useLocation } from 'react-router-dom';
 import * as Dialog from '@radix-ui/react-dialog';
 import { useId, useState } from 'react';
-import { motion } from 'framer-motion';
 import {
   type LucideIcon,
   FilePenLine,
@@ -145,10 +144,9 @@ export function Sidebar({ mobile = false, onNavigate }: { mobile?: boolean; onNa
   const { pathname } = useLocation();
 
   return (
-    <motion.aside
-      initial={false}
-      animate={{ width: mobile ? '100%' : collapsed ? 80 : 256 }}
-      className={cn('h-dvh flex-col border-r border-border bg-background-secondary',
+    <aside
+      style={{ width: mobile ? '100%' : collapsed ? 80 : 256 }}
+      className={cn('h-dvh flex-col transition-[width] duration-300 border-r border-border bg-background-secondary',
         mobile ? 'flex' : 'fixed left-0 top-0 z-40 hidden lg:flex')}
     >
       <div className="flex h-[72px] shrink-0 items-center justify-between border-b border-border px-5">
@@ -165,6 +163,6 @@ export function Sidebar({ mobile = false, onNavigate }: { mobile?: boolean; onNa
       </div>
 
       <WorkspaceLinks key={pathname} collapsed={collapsed} counselor={isCounselor} onNavigate={onNavigate} />
-    </motion.aside>
+    </aside>
   );
 }

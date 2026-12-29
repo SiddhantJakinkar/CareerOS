@@ -1,3 +1,4 @@
+import { openListings } from '../jobs/catalogRules.js';
 import { Job, type IJob } from '../models/Job.js';
 import { buildIndiaLocationMongoQuery } from '../constants/indiaJobs.js';
 import { Profile, IProfile } from '../models/Profile.js';
@@ -6,7 +7,7 @@ import { CodingResult } from '../models/CodingResult.js';
 import { Interview } from '../models/Interview.js';
 import { logger } from '../utils/logger.js';
 import { getAllSkillsFromProfile, getReadinessWeights, isTechStream } from '../constants/academicStreams.js';
-import { CacheKey, cacheDel, invalidateUserCaches } from '../utils/cache.js';
+import { CacheKey, cacheDel, invalidateDashboard, invalidateUserCaches } from '../utils/cache.js';
 
 export function getAllSkills(profile: IProfile): string[] {
   return getAllSkillsFromProfile(profile);
@@ -129,11 +130,11 @@ export function readinessScore(profile: IProfile): number {
   );
 }
 
-type RankedJob = Pick<IJob, 'title' | 'skills' | 'location' | 'jobType' | 'workMode'> & { matchScore: MatchScoreBreakdown };
+type RankedJob = Pick<IJob, '_id' | 'company' | 'title' | 'skills' | 'location' | 'jobType' | 'workMode'> & { matchScore: MatchScoreBreakdown };
 
 export async function rankedJobs(profile: IProfile, summaryOnly = false): Promise<RankedJob[]> {
-  const query = Job.find(buildIndiaLocationMongoQuery('India')).sort({ postedAt: -1, _id: -1 }).limit(100);
-  if (summaryOnly) query.select('title skills location jobType workMode');
+  const query = Job.find({ ...openListings(), ...buildIndiaLocationMongoQuery('India') }).sort({ postedAt: -1, _id: -1 }).limit(100);
+  if (summaryOnly) query.select('title company skills location jobType workMode');
   const jobs = await query.lean();
   return jobs.map(job => ({
     ...job,
@@ -153,7 +154,7 @@ export async function syncRecommendationScores(profile: IProfile, matches: Ranke
   if (jobMatchScore === profile.jobMatchScore && placementReadinessScore === profile.placementReadinessScore) return;
   await profile.save();
   const id = profile.userId.toString();
-  await Promise.all([cacheDel(CacheKey.dashboard(id)), cacheDel(CacheKey.profile(id))]);
+  await Promise.all([invalidateDashboard(id), cacheDel(CacheKey.profile(id))]);
 }
 
 export async function refreshProfileScores(profile: IProfile) {
@@ -167,17 +168,17 @@ export async function updatePlacementReadiness(userId: string): Promise<number> 
   const profile = await Profile.findOne({ userId });
   if (!profile) return 0;
 
-  const latestResume = await Resume.findOne({ userId, isActive: true, generatedForJobId: null }).sort({ createdAt: -1 });
+  const latestResume = await Resume.findOne({ userId, isActive: true, generatedForJobId: null }, 'analysis.atsScore').sort({ createdAt: -1, _id: -1 });
   if (latestResume?.analysis?.atsScore != null) {
     profile.atsScore = latestResume.analysis.atsScore;
   }
 
-  const latestCoding = await CodingResult.findOne({ userId }).sort({ completedAt: -1 });
+  const latestCoding = await CodingResult.findOne({ userId }, 'percentage').sort({ completedAt: -1, _id: -1 });
   if (latestCoding) {
     profile.codingScore = latestCoding.percentage;
   }
 
-  const latestInterview = await Interview.findOne({ userId, status: 'completed' }).sort({ completedAt: -1 });
+  const latestInterview = await Interview.findOne({ userId, status: 'completed' }, 'overallScore').sort({ completedAt: -1, _id: -1 });
   if (latestInterview) {
     profile.interviewScore = latestInterview.overallScore;
   }

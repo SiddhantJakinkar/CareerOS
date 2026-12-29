@@ -13,15 +13,7 @@ export default defineConfig(({ mode }) => {
         '@': path.resolve(import.meta.dirname, './src'),
       },
     },
-    build: {
-      rolldownOptions: {
-        output: {
-          codeSplitting: {
-            groups: [{ name: 'motion', test: /node_modules[\\/](framer-motion|motion-dom|motion-utils)[\\/]/ }],
-          },
-        },
-      },
-    },
+    build: { manifest: true },
     server: {
       port: 5173,
       proxy: {

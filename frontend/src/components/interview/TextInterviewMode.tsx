@@ -178,7 +178,7 @@ export function PracticeSession({ id }: { id: string }) {
       <div className="grid gap-5 xl:grid-cols-[1.5fr_1fr]">
         <Card className="space-y-5">
           <div className="flex flex-wrap items-center gap-5">
-            <CircularProgress size={98} value={interview.overallScore} />
+            <CircularProgress label="Interview score" size={98} value={interview.overallScore} />
             <div><h2 className="text-xl font-bold">Overall score</h2>
               <p className="text-sm text-text-muted">{answers.length ? answers.length + ' questions reviewed' : 'Recorded video review'}</p></div>
           </div>

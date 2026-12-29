@@ -1,9 +1,8 @@
 import { useRef, useState } from 'react';
-import { Link, Navigate } from 'react-router-dom';
+import { Link } from 'react-router-dom';
 import * as Menu from '@radix-ui/react-dropdown-menu';
 import { ArrowLeft, ArrowRight, ArrowUpRight, ChevronDown, GraduationCap, Menu as MenuIcon, Play, Plus, Sparkles } from 'lucide-react';
 import { Brand } from '@/components/Brand';
-import { useAuthStore } from '@/store';
 import { ToolArt } from '@/components/ToolArt';
 import { ToolPreview } from './ToolPreview';
 import { tools } from './placementTools';
@@ -122,7 +121,6 @@ const questions = [
 ];
 
 export default function LandingPage() {
-  const { isAuthenticated, user } = useAuthStore();
   const [demo, setDemo] = useState<number | null>(null);
   const opener = useRef<HTMLElement | null>(null);
   const preview = (index: number) => {
@@ -132,10 +130,6 @@ export default function LandingPage() {
       : active instanceof HTMLElement ? active : null;
     setDemo(index);
   };
-
-  if (isAuthenticated) {
-    return <Navigate to={user?.onboardingCompleted ? '/dashboard' : '/onboarding'} replace />;
-  }
 
   return (
     <div className="public-page landing">

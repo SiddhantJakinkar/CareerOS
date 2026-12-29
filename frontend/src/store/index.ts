@@ -1,3 +1,4 @@
+import { clearAssessmentDrafts } from '@/lib/assessmentAttempt';
 import { create } from 'zustand';
 import { createJSONStorage, persist } from 'zustand/middleware';
 import type { User, Profile } from '@/types';
@@ -28,6 +29,7 @@ export const useAuthStore = create<AuthState>()(
       setUser: (user) => set({ user }),
       logout: () => {
         clearTokens();
+        clearAssessmentDrafts();
         localStorage.removeItem('accessToken');
         localStorage.removeItem('refreshToken');
         set({ user: null, profile: null, isAuthenticated: false });

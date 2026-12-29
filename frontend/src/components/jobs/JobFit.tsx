@@ -26,7 +26,7 @@ export function JobFit({ job, matchAnalysis }: JobDetails) {
     <h2 className="text-xl font-bold">Your match</h2>
     {match ? <>
       <div className="flex flex-wrap items-center gap-4">
-        <CircularProgress size={94} value={match.totalScore} />
+        <CircularProgress label="Job match" size={94} value={match.totalScore} />
         <div className="min-w-36 flex-1 space-y-1">
           <p className="font-semibold">{listed.size ? strengths.length + ' of ' + listed.size + ' skills matched' : 'No skills listed'}</p>
           <p className="text-sm leading-relaxed text-text-muted">Based on your profile, preferences and practice scores.</p>

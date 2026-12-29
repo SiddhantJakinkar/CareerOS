@@ -37,7 +37,7 @@ function Review({ analysis, edit }: { analysis: Analysis; edit: () => void }) {
   const [first, name] = ranked[0];
   return <div className="space-y-5">
     <Card className="grid items-center gap-5 sm:grid-cols-[auto_1fr] lg:grid-cols-[auto_1fr_auto]">
-      <CircularProgress value={analysis.profileScore} size={104} />
+      <CircularProgress label="LinkedIn profile score" value={analysis.profileScore} size={104} />
       <div>
         <p className="text-xs font-bold tracking-widest text-primary uppercase">Profile score</p>
         <h2 className="mt-1 text-2xl font-bold">{analysis[first].score === 100 ? 'Review your sections' : 'Start with your ' + name.toLowerCase() + ' section'}</h2>

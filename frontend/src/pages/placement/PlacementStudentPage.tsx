@@ -48,7 +48,7 @@ function Detail({ user, profile, applications, interviews, codingResults, resume
         </a>
       </div>
       <div className="flex items-center gap-4">
-        <CircularProgress value={profile.placementReadinessScore} size={88} className="shrink-0" />
+        <CircularProgress label="Placement readiness" value={profile.placementReadinessScore} size={88} className="shrink-0" />
         <div><h2 className="font-bold">Placement readiness</h2>
           <p className="mt-1 text-sm text-text-muted">{profile.placementReadinessScore < 50 ? 'Needs support' : 'At or above 50%'}</p>
         </div>

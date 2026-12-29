@@ -247,7 +247,12 @@ export async function refresh(req: Request, res: Response, next: NextFunction): 
     const refreshToken = getRefreshTokenFromRequest(req) ?? req.body.refreshToken;
     if (!refreshToken) throw new AppError('Refresh token required', 401);
 
-    const payload = verifyRefreshToken(refreshToken);
+    let payload;
+    try {
+      payload = verifyRefreshToken(refreshToken);
+    } catch {
+      throw new AppError('Invalid or expired refresh token', 401);
+    }
     const user = await User.findById(payload.userId).select('+refreshToken');
     if (!user || user.refreshToken !== refreshToken) {
       throw new AppError('Invalid refresh token', 401);

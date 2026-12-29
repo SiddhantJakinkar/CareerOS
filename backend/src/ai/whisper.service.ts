@@ -36,9 +36,10 @@ export async function transcribeAudio(audioBuffer: Buffer, mimeType: string): Pr
       const quota = [body?.error?.code, body?.error?.type].includes('insufficient_quota');
       logger.warn('Transcription rejected', { status: response.status, quota });
       if (response.status === 429) {
-        throw new AppError(quota
-          ? 'Transcription quota exhausted. Type your answer to continue.'
-          : 'Transcription is busy. Try again shortly or type your answer.', 429);
+        if (quota) {
+          throw new AppError('Whisper quota exhausted. Choose Gemini or type your answer.', 429, 'WHISPER_QUOTA');
+        }
+        throw new AppError('Transcription is busy. Try again shortly or type your answer.', 429);
       }
       throw new AppError('Audio transcription failed. Try another recording or type your answer.', 502);
     }

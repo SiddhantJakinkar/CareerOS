@@ -122,7 +122,11 @@ export interface Job {
   applyUrl?: string;
   source?: string;
   publisher?: string;
+  archivedAt?: string;
+  duplicateOf?: string;
+  expiresAt?: string;
   deadline?: string;
+  createdAt?: string;
   postedAt: string;
   matchScore?: {
     totalScore: number;
@@ -262,11 +266,10 @@ export interface DashboardData {
   placementReadiness: number;
   scores: { ats: number; coding: number; interview: number; jobMatch: number };
   resume: { atsScore: number; status: 'not_uploaded' | 'pending' | 'analyzed'; topSkills: string[] };
-  recommendedJobs: Job[];
+  recommendedJobs: Array<Pick<Job, '_id' | 'title' | 'company' | 'location'> & { matchScore: Pick<JobMatch, 'totalScore'> }>;
   skillGaps: string[];
-  codingProgress: unknown[];
-  interviewProgress: Interview[];
-  applications: Application[];
+  codingProgress: Array<{ _id: string }>;
+  interviewProgress: Array<Pick<Interview, '_id' | 'status'>>;
   applicationStats: {
     total: number;
     applied: number;

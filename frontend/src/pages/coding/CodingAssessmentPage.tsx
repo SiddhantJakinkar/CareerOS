@@ -1,7 +1,9 @@
-import { useState, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
+import { useState, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef } from 'react';
+import * as Dialog from '@radix-ui/react-dialog';
+import { useAuthStore } from '@/store';
+import { clearAttempt, readAttempt, saveAttempt, submissionFor, type AssessmentAttempt } from '@/lib/assessmentAttempt';
 import { Link, useParams, useNavigate } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { motion } from 'framer-motion';
 import { toast } from 'sonner';
 import {
   Clock,
@@ -68,31 +70,35 @@ function Assessment({ id }: { id?: string }) {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const [categoryFilter, setCategoryFilter] = useState<string | null>(null);
-  const [answers, setAnswers] = useState<Record<string, string>>({});
-  const [timeLeft, setTimeLeft] = useState(0);
-  const [started, setStarted] = useState(false);
-  const [startTime, setStartTime] = useState(0);
-  const [currentQ, setCurrentQ] = useState(0);
+  const userId = useAuthStore(state => state.user?.id ?? '');
+  const [attempt, setAttempt] = useState(() => id ? readAttempt(userId, id) : undefined);
+  const [now, setNow] = useState(() => Date.now());
+  const [canRestore, setCanRestore] = useState(true);
+  const [confirming, setConfirming] = useState(false);
+  const delivering = useRef(false);
+  const answers = attempt?.answers ?? {};
+  const started = !!attempt;
+  const deadline = attempt?.deadline;
+  const timeLeft = deadline ? Math.max(0, Math.ceil((deadline - now) / 1000)) : 0;
+  const locked = !!attempt?.submittedAt || timeLeft === 0;
+
+  function updateAttempt(next: AssessmentAttempt) {
+    if (!id) return;
+    setCanRestore(saveAttempt(userId, id, next));
+    setAttempt(next);
+  }
+
+  function answerQuestion(questionId: string, answer: string, timestamp: number) {
+    if (!attempt || delivering.current || attempt.submittedAt || timestamp >= attempt.deadline) return;
+    updateAttempt({ ...attempt, answers: { ...answers, [questionId]: answer } });
+  }
+
   const [submitResult, setSubmitResult] = useState<SubmitResult | null>(null);
 
   const pageTitle = getAssessmentPageTitle();
   const question = useRef<HTMLHeadingElement>(null);
   const result = useRef<HTMLHeadingElement>(null);
-
-  useLayoutEffect(() => {
-    if (!started) return;
-    const heading = submitResult ? result.current : question.current;
-    if (!heading) return;
-    heading.focus({ preventScroll: true });
-    if (submitResult) {
-      window.scrollTo({ top: 0, behavior: 'instant' });
-    } else {
-      const bounds = heading.getBoundingClientRect();
-      if (bounds.top < 190 || bounds.bottom > window.innerHeight - 150) {
-        heading.scrollIntoView({ block: 'start', behavior: 'instant' });
-      }
-    }
-  }, [started, currentQ, submitResult]);
+  const deliveryStatus = useRef<HTMLDivElement>(null);
 
   const { data: hub, isLoading, refetch: reloadHub } = useQuery({
     queryKey: ['assessment-hub'],
@@ -110,38 +116,30 @@ function Assessment({ id }: { id?: string }) {
     gcTime: TEST_STALE_MS * 2,
   });
 
+  const currentQ = Math.min(attempt?.currentQ ?? 0, Math.max(0, (test?.questions?.length ?? 1) - 1));
   const goToHub = () => navigate('/coding');
+  useLayoutEffect(() => {
+    if (!started || !test) return;
+    const heading = submitResult ? result.current : question.current;
+    if (!heading) return;
+    heading.focus({ preventScroll: true });
+    if (submitResult) {
+      window.scrollTo({ top: 0, behavior: 'instant' });
+    } else {
+      const bounds = heading.getBoundingClientRect();
+      if (bounds.top < 190 || bounds.bottom > window.innerHeight - 150) {
+        heading.scrollIntoView({ block: 'start', behavior: 'instant' });
+      }
+    }
+  }, [started, currentQ, submitResult, test]);
 
   const generateMutation = useMutation({
     mutationFn: () => codingApi.generatePersonalized(),
     onSuccess: (res) => {
       const created = res.data.data;
-      queryClient.setQueryData<AssessmentHub>(['assessment-hub'], (old) => {
-        if (!old) return old;
-        const entry = {
-          _id: created.id,
-          category: 'personalized',
-          title: created.title,
-          description: created.description ?? '',
-          duration: created.duration ?? 30,
-          totalPoints: created.totalPoints ?? 0,
-          isPersonalized: true,
-          questionCount: 15,
-        };
-        return {
-          ...old,
-          tests: [entry, ...old.tests.filter((t) => t._id !== created.id)],
-          meta: {
-            ...old.meta,
-            recommendedTestId: created.id,
-            categories: old.meta.categories.some((c) => c.id === 'personalized')
-              ? old.meta.categories.map((c) =>
-                  c.id === 'personalized' ? { ...c, count: c.count + 1 } : c
-                )
-              : [...old.meta.categories, { id: 'personalized', label: 'Personalized', count: 1 }],
-          },
-        };
-      });
+      // Generating a personalized test retires the previous one on the server.
+      void queryClient.invalidateQueries({ queryKey: ['assessment-hub'] });
+      queryClient.removeQueries({ queryKey: ['coding-test'], type: 'inactive' });
       toast.success('Personalized assessment ready!');
       navigate(`/coding/${created.id}`);
     },
@@ -149,17 +147,10 @@ function Assessment({ id }: { id?: string }) {
   });
 
   const submitMutation = useMutation({
-    mutationFn: () =>
-      codingApi.submit({
-        testId: id!,
-        answers: Object.entries(answers).map(([questionId, answer]) => ({
-          questionId,
-          answer,
-          timeSpent: 0,
-        })),
-        timeTaken: Math.round((Date.now() - startTime) / 1000),
-      }),
-    onSuccess: (res) => {
+    mutationFn: codingApi.submit,
+    networkMode: 'always',
+    onSuccess: (res, payload) => {
+      clearAttempt(userId, payload.testId, payload.attemptId);
       const data = res.data.data;
       for (const key of ['profile', 'dashboard', 'reports', 'analytics', 'assessment-results', 'job', 'jobs-recommended']) {
         queryClient.invalidateQueries({ queryKey: [key] });
@@ -179,33 +170,59 @@ function Assessment({ id }: { id?: string }) {
           meta: {
             ...old.meta,
             assessmentScore: data.percentage,
-            recentWeakAreas: data.weakAreas?.length ? data.weakAreas : old.meta.recentWeakAreas,
+            recentWeakAreas: data.weakAreas ?? [],
           },
         };
       });
     },
-    onError: (e) => toast.error(getErrorMessage(e)),
+    onError: () => { delivering.current = false; },
   });
 
-  const { mutate: submit, isPending } = submitMutation;
+  const sentAt = attempt?.submittedAt;
+  useLayoutEffect(() => {
+    if (!sentAt || !test || submitResult) return;
+    const panel = deliveryStatus.current;
+    panel?.focus({ preventScroll: true });
+    panel?.scrollIntoView({ block: 'nearest', behavior: 'instant' });
+  }, [sentAt, test, submitResult, submitMutation.isError]);
+
+  function submit() {
+    if (!id || !attempt || delivering.current || submitResult) return;
+    delivering.current = true;
+    setConfirming(false);
+    const submittedAt = attempt.submittedAt ?? Math.min(Date.now(), attempt.deadline);
+    if (!attempt.submittedAt) updateAttempt({ ...attempt, submittedAt });
+    submitMutation.mutate(submissionFor(id, attempt, submittedAt));
+  }
+
+  // An interval must see the latest answers even if the student types in the last second.
+  const tick = useEffectEvent(() => {
+    const time = Date.now();
+    setNow(time);
+    if (attempt && !attempt.submittedAt && time >= attempt.deadline) submit();
+  });
   useEffect(() => {
-    if (!test || !started || submitResult || isPending || submitMutation.isError) return;
-    const deadline = startTime + test.duration * 60000;
-    const timer = setInterval(() => {
-      const seconds = Math.max(0, Math.ceil((deadline - Date.now()) / 1000));
-      setTimeLeft(seconds);
-      if (seconds === 0) {
-        clearInterval(timer);
-        submit();
-      }
+    if (!deadline || !test?.questions?.length || submitResult) return;
+    if (Date.now() >= deadline) {
+      const expired = window.setTimeout(tick, 0);
+      return () => window.clearTimeout(expired);
+    }
+    const timer = window.setInterval(() => {
+      tick();
+      if (Date.now() >= deadline) window.clearInterval(timer);
     }, 1000);
-    return () => clearInterval(timer);
-  }, [test, started, startTime, submitResult, isPending, submitMutation.isError, submit]);
+    document.addEventListener('visibilitychange', tick);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', tick);
+    };
+  }, [test, deadline, submitResult]);
 
   const meta = hub?.meta;
   const tests = useMemo(() => hub?.tests ?? [], [hub]);
   const recommended = tests.find((t) => t._id === meta?.recommendedTestId);
-  const answeredCount = Object.values(answers).filter(answer => answer.trim()).length;
+  const resume = useMemo(() => tests.filter(t => readAttempt(userId, t._id)), [tests, userId]);
+  const answeredCount = test?.questions?.filter(q => answers[q.id]?.trim()).length ?? 0;
   const progressPct = test?.questions?.length
     ? Math.round((answeredCount / test.questions.length) * 100)
     : 0;
@@ -222,9 +239,17 @@ function Assessment({ id }: { id?: string }) {
     return (
       <div className="space-y-6">
         <PageHeading title={pageTitle} description={getAssessmentSubtitle(meta.academicStream, meta.targetRole)}
-          actions={<Button loading={generateMutation.isPending} onClick={() => generateMutation.mutate()}>
+          actions={!resume.some(t => t.isPersonalized) && <Button loading={generateMutation.isPending} onClick={() => generateMutation.mutate()}>
             <Sparkles size={17} /> Generate AI assessment
           </Button>} />
+
+        {resume.map(t => <Card key={t._id} className="flex flex-wrap items-center justify-between gap-3 border-primary/40 bg-primary/5">
+          <div>
+            <p className="mb-1 text-xs font-bold text-primary">In progress on this tab</p>
+            <h2 className="text-lg font-bold">{t.title}</h2>
+          </div>
+          <Button asChild><Link to={'/coding/' + t._id}>Resume assessment <ChevronRight size={16} /></Link></Button>
+        </Card>)}
 
         <div className="grid gap-4 lg:grid-cols-3">
           <Card className="lg:col-span-2">
@@ -275,7 +300,7 @@ function Assessment({ id }: { id?: string }) {
               <CardTitle className="text-base">{getAssessmentScoreLabel(meta?.academicStream)}</CardTitle>
             </CardHeader>
             <CardContent className="flex flex-col items-center py-4">
-              <CircularProgress value={meta?.assessmentScore ?? 0} size={120} />
+              <CircularProgress label="Assessment score" value={meta?.assessmentScore ?? 0} size={120} />
               <p className="mt-4 text-center text-sm text-text-muted">
                 Contributes to your placement readiness score
               </p>
@@ -283,7 +308,7 @@ function Assessment({ id }: { id?: string }) {
           </Card>
         </div>
 
-        {recommended && (
+        {recommended && !resume.includes(recommended) && (
           <Card className="relative border-primary/40 bg-primary/5 transition-colors hover:border-primary">
             <CardContent className="flex flex-wrap items-center justify-between gap-4">
               <div>
@@ -387,12 +412,12 @@ function Assessment({ id }: { id?: string }) {
 
   if (submitResult) {
     return (
-      <motion.div initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} className="mx-auto max-w-2xl space-y-6">
+      <div className="reveal-panel mx-auto max-w-2xl space-y-6">
         <Card className="border-success/30 bg-success/5">
           <CardContent className="py-10 text-center">
             <Trophy className="mx-auto h-12 w-12 text-success" />
             <h1 ref={result} tabIndex={-1} className="mt-4 text-2xl font-bold outline-none">Assessment Complete</h1>
-            <CircularProgress value={submitResult.percentage} size={110} className="mx-auto mt-6" />
+            <CircularProgress label="Assessment score" value={submitResult.percentage} size={110} className="mx-auto mt-6" />
             <p className="mt-2 text-lg font-semibold text-primary">
               {submitResult.score} / {submitResult.maxScore} points
             </p>
@@ -444,11 +469,11 @@ function Assessment({ id }: { id?: string }) {
             New personalized test
           </Button>
         </div>
-      </motion.div>
+      </div>
     );
   }
 
-  if (!started) {
+  if (!attempt) {
     return (
       <div className="mx-auto max-w-2xl space-y-6">
         <Button variant="ghost" size="sm" onClick={goToHub}>
@@ -483,16 +508,16 @@ function Assessment({ id }: { id?: string }) {
             </div>
             <ul className="list-disc space-y-2 pl-5 text-sm leading-relaxed text-text-secondary marker:text-primary">
               <li>Use the numbered buttons to revisit a question.</li>
-              <li>Your answers are submitted when time runs out.</li>
-              <li>Review your score and feedback after submission.</li>
+              <li>Your timer keeps running if you leave. Reopen this test in the same tab to resume.</li>
+              <li>When time runs out, your answers lock and submit automatically on this page.</li>
             </ul>
             <Button
               className="w-full"
               size="lg"
               onClick={() => {
-                setTimeLeft(test.duration * 60);
-                setStartTime(Date.now());
-                setStarted(true);
+                const startedAt = Date.now();
+                setNow(startedAt);
+                updateAttempt({ attemptId: crypto.randomUUID(), startedAt, deadline: startedAt + test.duration * 60000, currentQ: 0, answers: {} });
               }}
             >
               Start Assessment
@@ -506,6 +531,8 @@ function Assessment({ id }: { id?: string }) {
   const mins = Math.floor(timeLeft / 60);
   const secs = timeLeft % 60;
   const q = questions[currentQ];
+  const unanswered = questions.length - answeredCount;
+  const pending = submitMutation.isPending;
 
   return (
     <div className="space-y-4">
@@ -526,6 +553,20 @@ function Assessment({ id }: { id?: string }) {
         </div>
       </div>
 
+      {!canRestore && <p role="alert" className="rounded-xl bg-warning/10 p-4 text-sm text-warning">
+        This browser could not save your progress. Stay on this page until your result appears.
+      </p>}
+      {attempt.submittedAt && <Card ref={deliveryStatus} tabIndex={-1} className="flex scroll-mt-28 flex-wrap items-center justify-between gap-3 border-primary/40">
+        <div className="min-w-0 flex-1 basis-52">
+          <h2 role="status" className="font-bold">
+            {pending ? 'Submitting your answers…' : 'Submission not yet confirmed'}
+          </h2>
+          <p className="mt-1 text-sm text-text-secondary">{pending ? 'Your answers are locked.' :
+            'Your answers are locked. Retry to retrieve your result or finish submitting the same attempt.'}</p>
+          {submitMutation.isError && <p role="alert" className="mt-2 text-sm text-error">{getErrorMessage(submitMutation.error)}</p>}
+        </div>
+        {!pending && <Button onClick={submit}>Retry submission</Button>}
+      </Card>}
       <div className="grid gap-6 lg:grid-cols-4">
         <Card className="h-fit lg:col-span-1">
           <CardHeader className="pb-2">
@@ -539,7 +580,7 @@ function Assessment({ id }: { id?: string }) {
                   type="button"
                   aria-label={'Question ' + (idx + 1) + (answers[item.id]?.trim() ? ' answered' : ' unanswered')}
                   aria-current={idx === currentQ ? 'step' : undefined}
-                  onClick={() => setCurrentQ(idx)}
+                  onClick={() => updateAttempt({ ...attempt, currentQ: idx })}
                   className={`flex size-10 scroll-mt-28 items-center justify-center rounded-lg text-sm font-medium transition-colors ${
                     currentQ === idx
                       ? 'bg-action text-white'
@@ -584,7 +625,7 @@ function Assessment({ id }: { id?: string }) {
                         name={q.id}
                         value={opt}
                         checked={answers[q.id] === opt}
-                        onChange={() => setAnswers((a) => ({ ...a, [q.id]: opt }))}
+                        disabled={locked} onChange={() => answerQuestion(q.id, opt, Date.now())}
                         className="size-4 shrink-0 scroll-mt-32 accent-action"
                       />
                       <span className="text-sm">{opt}</span>
@@ -596,42 +637,56 @@ function Assessment({ id }: { id?: string }) {
                   className="min-h-[140px] w-full scroll-mt-32 rounded-xl border border-border bg-surface p-4 text-sm"
                   aria-label="Your answer" aria-describedby="question-title" placeholder="Type your answer…"
                   value={answers[q.id] ?? ''}
-                  onChange={(e) => setAnswers((a) => ({ ...a, [q.id]: e.target.value }))}
+                  readOnly={locked} maxLength={2000} onChange={e => answerQuestion(q.id, e.target.value, Date.now())}
                 />
               )}
             </CardContent>
           </Card>
 
-          {submitMutation.isError && <p role="alert" className="rounded-xl bg-error/10 p-4 text-sm text-error">
-            Your answers are still on this page. Try submitting again.
-          </p>}
           <div className="flex flex-wrap gap-3">
             <Button
               variant="secondary"
               disabled={currentQ === 0}
-              onClick={() => setCurrentQ((c) => c - 1)}
+              onClick={() => updateAttempt({ ...attempt, currentQ: currentQ - 1 })}
             >
               Previous
             </Button>
             <Button
               variant="secondary"
               disabled={currentQ >= questions.length - 1}
-              onClick={() => setCurrentQ((c) => c + 1)}
+              onClick={() => updateAttempt({ ...attempt, currentQ: currentQ + 1 })}
             >
               Next
             </Button>
-            <Button
+            {!attempt.submittedAt && <Button
               className="w-full px-4 sm:ml-auto sm:w-auto"
               size="lg"
-              onClick={() => submitMutation.mutate()}
-              loading={submitMutation.isPending}
+              onClick={() => !locked && unanswered ? setConfirming(true) : submit()}
             >
-              <CheckCircle2 className="mr-2 h-4 w-4" />
-              Submit assessment
-            </Button>
+              <CheckCircle2 size={17} /> Submit assessment
+            </Button>}
           </div>
         </div>
       </div>
+      <Dialog.Root open={confirming} onOpenChange={setConfirming}>
+        <Dialog.Portal>
+          <Dialog.Overlay className="fixed inset-0 z-50 bg-black/50" />
+          <Dialog.Content className="fixed top-1/2 left-1/2 z-50 w-[min(92vw,420px)] -translate-1/2 rounded-card bg-surface p-5">
+            <Dialog.Title className="text-xl font-bold">Submit with {unanswered} unanswered?</Dialog.Title>
+            <Dialog.Description className="mt-2 text-sm leading-relaxed text-text-secondary">
+              Unanswered questions receive zero points. You can review them while the timer is running.
+            </Dialog.Description>
+            <div className="mt-5 flex flex-wrap justify-end gap-3">
+              <Button onClick={() => {
+                setConfirming(false);
+                updateAttempt({ ...attempt, currentQ: questions.findIndex(item => !answers[item.id]?.trim()) });
+                requestAnimationFrame(() => question.current?.focus());
+              }}>Review unanswered</Button>
+              <Button variant="secondary" onClick={submit}>Submit anyway</Button>
+            </div>
+          </Dialog.Content>
+        </Dialog.Portal>
+      </Dialog.Root>
     </div>
   );
 }

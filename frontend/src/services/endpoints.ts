@@ -200,8 +200,8 @@ export const codingApi = {
       }>
     >('/tests/personalized/generate'),
   getTest: (id: string) => api.get<ApiResponse<CodingTest>>(`/tests/${id}`),
-  submit: (data: { testId: string; answers: Array<{ questionId: string; answer: string; timeSpent: number }>; timeTaken: number }) =>
-    api.post('/tests/submit', data),
+  submit: (data: { testId: string; attemptId: string; answers: Array<{ questionId: string; answer: string; timeSpent: number }>; timeTaken: number }) =>
+    api.post('/tests/submit', data, { timeout: 30000 }),
   getResults: () => api.get('/tests/results/all'),
 };
 
@@ -220,9 +220,9 @@ export const linkedinApi = {
 };
 
 export const dashboardApi = {
-  get: () => api.get<ApiResponse<DashboardData>>('/dashboard'),
+  get: () => api.get<ApiResponse<DashboardData>>('/dashboard', { timeout: 15_000, params: { view: 'summary' } }),
   getReports: () => api.get('/dashboard/reports'),
-  getAnalytics: () => api.get<ApiResponse<ProgressReport>>('/dashboard/analytics', { params: { view: 'progress' } }),
+  getAnalytics: () => api.get<ApiResponse<ProgressReport>>('/dashboard/analytics', { timeout: 15_000, params: { view: 'progress' } }),
 };
 
 export const notificationApi = {
@@ -233,7 +233,7 @@ export const notificationApi = {
 };
 
 export const chatApi = {
-  getConversations: () => api.get<ApiResponse<import('@/types').ChatConversation[]>>('/chat'),
+  getConversations: (signal?: AbortSignal) => api.get<ApiResponse<import('@/types').ChatConversation[]>>('/chat', { signal }),
   getConversation: (id: string) => api.get<ApiResponse<import('@/types').ChatConversation>>(`/chat/${id}`),
   sendMessage: (message: string, chatId?: string) =>
     api.post<ApiResponse<{ chat: import('@/types').ChatConversation; reply: string }>>('/chat', {

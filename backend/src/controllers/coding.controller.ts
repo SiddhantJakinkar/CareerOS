@@ -3,7 +3,6 @@ import { z } from 'zod';
 import { Request, Response, NextFunction } from 'express';
 import { CodingTest } from '../models/CodingTest.js';
 import { CodingResult } from '../models/CodingResult.js';
-import { Profile } from '../models/Profile.js';
 import { Report } from '../models/Report.js';
 import { AppError } from '../middleware/errorHandler.js';
 import {
@@ -20,6 +19,7 @@ import { ASSESSMENT_SEED_TESTS } from '../data/assessmentSeedTests.js';
 import { invalidateAssessmentCatalog, cacheDel, CacheKey } from '../utils/cache.js';
 
 export const submitTestSchema = z.object({
+  attemptId: z.string().uuid().optional(),
   testId: z.string().regex(/^[0-9a-fA-F]{24}$/, 'Invalid testId'),
   answers: z
     .array(
@@ -106,76 +106,77 @@ export async function getTest(req: Request, res: Response, next: NextFunction): 
 export async function submitTest(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {
     const userId = req.user!.userId;
-    const { testId, answers, timeTaken } = req.body;
+    const { testId, attemptId, answers, timeTaken }: z.infer<typeof submitTestSchema> = req.body;
 
     const test = await CodingTest.findById(testId);
     if (!test) throw new AppError('Test not found', 404);
     assertUserCanAccessTest(test, userId);
 
-    const topicAnalysis: Record<string, { correct: number; total: number; percentage: number }> = Object.create(null);
-    const answerSubmissions = [];
+    const submissions = new Map(answers.map(answer => [answer.questionId, answer]));
+    if (answers.some(answer => !test.questions.some(q => q.id === answer.questionId))) {
+      throw new AppError('Unknown question', 400);
+    }
+
+    const topics = new Map<string, { correct: number; total: number; percentage: number }>();
     let score = 0;
-
-    for (const submission of answers) {
-      const question = test.questions.find((q) => q.id === submission.questionId);
-      if (!question) throw new AppError('Unknown question', 400);
-
-      const isCorrect =
-        submission.answer.trim().toLowerCase() === question.correctAnswer.trim().toLowerCase();
+    // Skips count toward both the overall score and the relevant topic's denominator.
+    const graded = test.questions.map(question => {
+      const submission = submissions.get(question.id);
+      const answer = submission?.answer ?? '';
+      const isCorrect = !!answer.trim() && answer.trim().toLowerCase() === question.correctAnswer.trim().toLowerCase();
       const pointsEarned = isCorrect ? question.points : 0;
       score += pointsEarned;
 
-      if (!topicAnalysis[question.topic]) {
-        topicAnalysis[question.topic] = { correct: 0, total: 0, percentage: 0 };
+      const topic = topics.get(question.topic) ?? { correct: 0, total: 0, percentage: 0 };
+      topics.set(question.topic, topic);
+      topic.total++;
+      if (isCorrect) topic.correct++;
+      return { questionId: question.id, answer, isCorrect, pointsEarned, timeSpent: submission?.timeSpent ?? 0 };
+    });
+    for (const stats of topics.values()) {
+      stats.percentage = Math.round(stats.correct / stats.total * 100);
+    }
+    const topicAnalysis = Object.fromEntries(topics);
+    const weakAreas = Object.keys(topicAnalysis).filter(topic => topicAnalysis[topic].percentage < 60);
+    const record = {
+      userId, attemptId, testId, category: test.category, score, maxScore: test.totalPoints,
+      percentage: Math.round(score / test.totalPoints * 100), answers: graded, topicAnalysis, weakAreas,
+      recommendations: weakAreas.map(topic => `Practice more ${topic} problems`), timeTaken,
+    };
+
+    let result;
+    try {
+      result = await CodingResult.create(record);
+    } catch (error) {
+      if (!attemptId || (error as { code?: number }).code !== 11000) throw error;
+      result = await CodingResult.findOne({ userId, attemptId });
+      if (!result) throw error;
+      if (String(result.testId) !== testId || result.answers.length !== graded.length ||
+          result.answers.some(a => a.answer !== (submissions.get(a.questionId)?.answer ?? ''))) {
+        throw new AppError('Different answers were already recorded for this attempt. Check Progress & reports.', 409);
       }
-      topicAnalysis[question.topic].total += 1;
-      if (isCorrect) topicAnalysis[question.topic].correct += 1;
-
-      answerSubmissions.push({
-        questionId: submission.questionId,
-        answer: submission.answer,
-        isCorrect,
-        pointsEarned,
-        timeSpent: submission.timeSpent,
-      });
     }
 
-    for (const topic of Object.keys(topicAnalysis)) {
-      const t = topicAnalysis[topic];
-      t.percentage = Math.round((t.correct / t.total) * 100);
-    }
-
-    const percentage = Math.round((score / test.totalPoints) * 100);
-    const weakAreas = Object.entries(topicAnalysis)
-      .filter(([, v]) => v.percentage < 60)
-      .map(([topic]) => topic);
-
-    const result = await CodingResult.create({
-      userId,
-      testId,
-      category: test.category,
-      score,
-      maxScore: test.totalPoints,
-      percentage,
-      answers: answerSubmissions,
-      topicAnalysis,
-      weakAreas,
-      recommendations: weakAreas.map((t) => `Practice more ${t} problems`),
-      timeTaken,
-    });
-
-    await Profile.findOneAndUpdate({ userId }, { codingScore: percentage });
+    // A lost response may occur between writes. Repair missing work without creating a
+    // second report or replacing a newer score with the result of an old attempt.
     await updatePlacementReadiness(userId);
-
-    await Report.create({
-      userId,
-      type: 'coding',
-      title: `${test.title} Results`,
-      data: { result, topicAnalysis },
-      score: percentage,
+    const reportKey = { _id: result._id, userId, type: 'coding' };
+    const report = await Report.updateOne(
+      reportKey,
+      { $setOnInsert: {
+        title: `${test.title} Results`, data: { result, topicAnalysis: result.topicAnalysis },
+        score: result.percentage, createdAt: result.completedAt,
+      } },
+      { upsert: true }
+    ).catch(async error => {
+      // Concurrent upserts can both see a missing report before one wins the _id insert.
+      // A duplicate is only success if that exact student's report references this result.
+      if (error.code !== 11000 || !await Report.exists({ ...reportKey, 'data.result._id': reportKey._id })) {
+        throw error;
+      }
+      return { upsertedCount: 0 };
     });
-
-    await logActivity(userId, 'complete', 'coding_test', result._id.toString());
+    if (report.upsertedCount) await logActivity(userId, 'complete', 'coding_test', result._id.toString());
     await cacheDel(CacheKey.assessmentTest(testId));
     if (test.isPersonalized) {
       await cacheDel(CacheKey.assessmentTest(`${testId}:${userId}`));

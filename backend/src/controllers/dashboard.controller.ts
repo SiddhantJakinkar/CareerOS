@@ -1,6 +1,6 @@
 import { DOMAIN_LABELS } from '../constants/interviewDomains.js';
 import { Request, Response, NextFunction } from 'express';
-import { Profile } from '../models/Profile.js';
+import { Profile, type IProfile } from '../models/Profile.js';
 import { Resume } from '../models/Resume.js';
 import { Application } from '../models/Application.js';
 import { Interview } from '../models/Interview.js';
@@ -13,17 +13,32 @@ import { Types, trusted } from 'mongoose';
 import { AppError } from '../middleware/errorHandler.js';
 import { cacheGetOrSet, CacheKey, CacheTTL } from '../utils/cache.js';
 
-async function loadDashboard(userId: string) {
+async function dashboardMatches(profile: IProfile, summary: boolean) {
+  if (!summary) return getRecommendedJobs(profile.userId.toString(), 5, profile);
+  const jobs = await rankedJobs(profile, true);
+  await syncRecommendationScores(profile, jobs);
+  return jobs.slice(0, 4).map(({ _id, title, company, location, matchScore }) => ({
+    _id, title, company, location, matchScore: { totalScore: matchScore.totalScore },
+  }));
+}
+
+async function loadDashboard(userId: string, summary: boolean) {
   const profileQuery = Profile.findOne({ userId }).exec();
   const [profile, resume, applications, interviews, codingResults, activities, recommendedJobs, gap, counts] =
     await Promise.all([
       profileQuery,
-      Resume.findOne({ userId, isActive: true, generatedForJobId: null }).sort({ createdAt: -1 }).lean(),
-      Application.find({ userId, status: trusted({ $ne: 'saved' }) }).populate('jobId').sort({ updatedAt: -1 }).limit(10).lean(),
-      Interview.find({ userId, status: 'completed' }).sort({ completedAt: -1 }).limit(5).lean(),
-      CodingResult.find({ userId }).sort({ completedAt: -1 }).limit(5).lean(),
-      ActivityLog.find({ userId }).sort({ createdAt: -1 }).limit(10).lean(),
-      profileQuery.then((doc) => doc ? getRecommendedJobs(userId, 5, doc) : []),
+      Resume.findOne({ userId, isActive: true, generatedForJobId: null }).sort({ createdAt: -1 })
+        .select('analyzedAt analysis.summary analysis.atsScore analysis.extractedSkills').lean(),
+      summary ? null : Application.find({ userId, status: trusted({ $ne: 'saved' }) }).populate('jobId').sort({ updatedAt: -1 }).limit(10).lean(),
+      summary
+        ? Interview.find({ userId, status: 'completed' }).select('status').limit(1).lean()
+        : Interview.find({ userId, status: 'completed' }).sort({ completedAt: -1 }).limit(5).lean(),
+      summary
+        ? CodingResult.find({ userId }).select('_id').limit(1).lean()
+        : CodingResult.find({ userId }).sort({ completedAt: -1 }).limit(5).lean(),
+      ActivityLog.find({ userId }).sort({ createdAt: -1 }).limit(summary ? 5 : 10)
+        .select(summary ? 'action entity createdAt' : {}).lean(),
+      profileQuery.then((doc) => doc ? dashboardMatches(doc, summary) : []),
       Report.findOne({ userId, type: 'skill_gap' }).sort({ createdAt: -1 }).select('data.missingSkills').lean(),
       Application.aggregate<{ _id: string; count: number }>([
         { $match: { userId: new Types.ObjectId(userId) } },
@@ -65,7 +80,7 @@ async function loadDashboard(userId: string) {
     academicStream: profile.academicStream,
     codingProgress: codingResults,
     interviewProgress: interviews,
-    applications,
+    ...(applications && { applications }),
     applicationStats,
     recentActivities: activities,
   };
@@ -74,8 +89,10 @@ async function loadDashboard(userId: string) {
 export async function getDashboard(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {
     const userId = req.user!.userId;
-    const data = await cacheGetOrSet(CacheKey.dashboard(userId), CacheTTL.MEDIUM, () =>
-      loadDashboard(userId)
+    const summary = req.query?.view === 'summary';
+    const key = summary ? CacheKey.dashboardSummary(userId) : CacheKey.dashboard(userId);
+    const data = await cacheGetOrSet(key, CacheTTL.MEDIUM, () =>
+      loadDashboard(userId, summary)
     );
 
     res.json({

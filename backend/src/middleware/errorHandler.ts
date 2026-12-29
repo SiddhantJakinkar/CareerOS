@@ -6,7 +6,7 @@ export class AppError extends Error {
   statusCode: number;
   isOperational: boolean;
 
-  constructor(message: string, statusCode: number) {
+  constructor(message: string, statusCode: number, readonly code?: string) {
     super(message);
     this.statusCode = statusCode;
     this.isOperational = true;
@@ -24,6 +24,7 @@ export function errorHandler(
     res.status(err.statusCode).json({
       success: false,
       message: err.message,
+      ...(err.code && { code: err.code }),
     });
     return;
   }

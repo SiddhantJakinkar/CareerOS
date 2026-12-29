@@ -1,8 +1,8 @@
 import { useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { motion } from 'framer-motion';
 import { toast } from 'sonner';
+import { isJobClosed } from '@/lib/indiaJobs';
 import { ApplyAction } from '@/components/jobs/ApplyAction';
 import { MapPin, FileText, Mail, Bookmark, MessagesSquare, ArrowRight } from 'lucide-react';
 import { jobApi, applicationApi, resumeApi } from '@/services/endpoints';
@@ -116,7 +116,7 @@ export default function JobDetailsPage() {
   const practice = '/ai-interview?jobId=' + job._id;
 
   return (
-    <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="space-y-6">
+    <div className="reveal-panel space-y-6">
       <GeneratedArtifactModal
         open={!!artifact}
         onClose={() => setArtifact(null)}
@@ -141,7 +141,7 @@ export default function JobDetailsPage() {
           <ApplyAction key={job._id} job={job} />
         </div>
         <div className="flex flex-wrap gap-2 border-t border-border pt-4 [&>button]:flex-auto [&>button]:px-4 sm:[&>button]:flex-none">
-          <Button variant="secondary" disabled={!bookmarksReady} aria-pressed={!!isSaved} onClick={() => saveMutation.mutate()} loading={saveMutation.isPending}>
+          <Button variant="secondary" disabled={!bookmarksReady || (!isSaved && isJobClosed(job))} aria-pressed={!!isSaved} onClick={() => saveMutation.mutate()} loading={saveMutation.isPending}>
             <Bookmark className={`mr-2 h-4 w-4 ${isSaved ? 'fill-current' : ''}`} />
             {isSaved ? 'Saved' : 'Save'}
           </Button>
@@ -192,6 +192,6 @@ export default function JobDetailsPage() {
           <JobInsightsPanel key={job._id} job={job} />
         </div>
       </div>
-    </motion.div>
+    </div>
   );
 }
