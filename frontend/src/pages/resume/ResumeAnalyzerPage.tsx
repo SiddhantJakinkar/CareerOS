@@ -2,7 +2,6 @@ import { refreshResume } from '@/lib/refreshResume';
 import { Link } from 'react-router-dom';
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { motion } from 'framer-motion';
 import { toast } from 'sonner';
 import { ResumeUpload } from '@/components/ResumeUpload';
 import { ErrorState } from '@/components/ui/empty-state';
@@ -110,7 +109,7 @@ export default function ResumeAnalyzerPage() {
       )}
 
       {analysis && (resume.analyzedAt || analysis.atsScore > 0 || !!analysis.summary) && (
-        <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} className="grid grid-cols-1 gap-6 lg:grid-cols-3">
+        <div className="reveal-panel grid grid-cols-1 gap-6 lg:grid-cols-3">
           {previous && (
             <Card className="border-primary/20 bg-primary/5 lg:col-span-3">
               <div className="flex flex-wrap items-center justify-between gap-4">
@@ -128,7 +127,7 @@ export default function ResumeAnalyzerPage() {
           <Card className="flex flex-col items-center">
             <CardHeader><CardTitle>ATS Score</CardTitle></CardHeader>
             <CardContent>
-              <CircularProgress value={analysis.atsScore} size={140} />
+              <CircularProgress label="Resume ATS score" value={analysis.atsScore} size={140} />
             </CardContent>
           </Card>
 
@@ -165,7 +164,7 @@ export default function ResumeAnalyzerPage() {
               </ul>
             </CardContent>
           </Card>
-        </motion.div>
+        </div>
       )}
     </div>
   );

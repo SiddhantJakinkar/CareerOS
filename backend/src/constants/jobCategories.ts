@@ -1,6 +1,4 @@
-import { INDIA_CITIES } from './indiaJobs.js';
-
-/** Job categories searched on every sync cycle (India-focused, all streams). */
+/** India-focused rotation across all academic streams. */
 export const JOB_CATEGORIES = [
   { category: 'internship', queries: ['internship', 'summer internship', 'winter internship'] },
   { category: 'engineering', queries: ['software engineer', 'full stack developer', 'backend developer', 'frontend developer', 'devops engineer', 'data engineer'] },
@@ -34,47 +32,3 @@ export const PRIMARY_SYNC_CITIES = [
   'Noida',
   'Ahmedabad',
 ] as const;
-
-/** Queries processed per 30-min cron run (rotating batch to respect API limits). */
-export const SYNC_BATCH_SIZE = 8;
-
-/** Work-mode focused queries rotated into each sync batch. */
-export const WORK_MODE_SYNC_QUERIES = [
-  'onsite jobs Bangalore',
-  'hybrid jobs Mumbai',
-  'office jobs Delhi',
-  'onsite internship Hyderabad',
-  'hybrid software engineer Pune',
-  'onsite marketing executive Chennai',
-  'office jobs Gurgaon',
-  'hybrid data analyst Noida',
-  'onsite fresher jobs Ahmedabad',
-  'hybrid HR executive Kolkata',
-] as const;
-
-export function buildScheduledSearchQueries(): string[] {
-  const queries = new Set<string>();
-
-  for (const { queries: roleQueries } of JOB_CATEGORIES) {
-    for (const role of roleQueries) {
-      queries.add(`${role} India`);
-      for (const city of PRIMARY_SYNC_CITIES) {
-        queries.add(`${role} ${city}`);
-        queries.add(`onsite ${role} ${city}`);
-        queries.add(`hybrid ${role} ${city}`);
-      }
-    }
-  }
-
-  for (const city of INDIA_CITIES.slice(0, 15)) {
-    queries.add(`jobs ${city}`);
-    queries.add(`onsite jobs ${city}`);
-    queries.add(`hybrid jobs ${city}`);
-  }
-
-  for (const query of WORK_MODE_SYNC_QUERIES) {
-    queries.add(query);
-  }
-
-  return [...queries];
-}

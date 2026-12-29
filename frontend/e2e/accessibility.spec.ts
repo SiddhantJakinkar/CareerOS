@@ -1,18 +1,23 @@
 import { test, expect } from '@playwright/test';
 import { audit, layout, workspace } from './workspace';
 
+// Each test performs at most two full axe scans so a slower page does not
+// consume the time budget for unrelated screens on shared CI workers.
 const groups = [
-  ['dashboard', 'jobs', 'jobs/1', 'applications'],
-  ['resume-builder', 'resume-analyzer', 'profile'],
-  ['ai-interview', 'coding', 'skill-gap', 'roadmap'],
-  ['reports', 'career-chat', 'linkedin', 'notifications'],
+  { width: 1440, paths: ['dashboard', 'jobs'] },
+  { width: 1440, paths: ['jobs/1', 'applications'] },
+  { width: 320, paths: ['resume-builder', 'resume-analyzer'] },
+  { width: 320, paths: ['profile'] },
+  { width: 390, paths: ['ai-interview', 'coding'] },
+  { width: 390, paths: ['skill-gap', 'roadmap'] },
+  { width: 768, paths: ['reports', 'career-chat'] },
+  { width: 768, paths: ['linkedin', 'notifications'] },
 ];
 
-for (const [index, paths] of groups.entries()) {
+for (const { width, paths } of groups) {
   test('accessible student screens ' + paths.join(', '), async ({ page }) => {
-    const width = [1440, 320, 390, 768][index];
     await workspace(page, width);
-    if (index % 2 === 1) await page.getByRole('button', { name: 'Use dark theme' }).click();
+    if (width === 320 || width === 768) await page.getByRole('button', { name: 'Use dark theme' }).click();
     for (const path of paths) {
       if (path !== 'dashboard') await page.goto('/' + path);
       await expect(page.locator('main h1').first()).toBeVisible();

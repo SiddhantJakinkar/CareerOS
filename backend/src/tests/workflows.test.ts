@@ -93,6 +93,12 @@ it('requires a completed sign-in for an access token', async () => {
   assert.throws(() => verifyAccessToken(generateTwoFactorToken(userId)));
 });
 
+it('reports an invalid refresh credential as a session expiry', async () => {
+  const { refresh } = await import('../controllers/auth.controller.js');
+  const req = { cookies: {}, body: { refreshToken: 'invalid' } } as Request;
+  await assert.rejects(refresh(req, {} as ExpressResponse, fail), { statusCode: 401 });
+});
+
 it('treats disabled job sync flags as false and an empty work mode as unset', async () => {
   const { jobSearchSchema } = await import('../controllers/job.controller.js');
   const query = jobSearchSchema.parse({ live: 'false', forceFetch: 'false', workMode: '' });

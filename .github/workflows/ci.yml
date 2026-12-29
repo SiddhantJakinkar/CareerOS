@@ -27,6 +27,8 @@ jobs:
       - run: npm test
       - run: npm run build
       - if: matrix.package == 'frontend'
+        run: npm run check:bundle
+      - if: matrix.package == 'frontend'
         run: npx playwright install --with-deps chromium
       - if: matrix.package == 'frontend'
         run: npm run test:browser

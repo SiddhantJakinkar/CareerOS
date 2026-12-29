@@ -27,6 +27,7 @@ for (const width of [320, 390, 1440]) {
     };
     await page.route('**/api/**', route => {
       const url = new URL(route.request().url());
+      if (url.pathname === '/api/dashboard' && url.searchParams.get('view') !== 'summary') errors.push('wrong dashboard request');
       if (url.pathname === '/api/dashboard/analytics' && url.searchParams.get('view') !== 'progress') errors.push('wrong analytics request');
       return route.fulfill({ json: { success: true, data: responses[url.pathname] ?? { count: 0 } } });
     });
@@ -37,8 +38,19 @@ for (const width of [320, 390, 1440]) {
     await page.getByRole('link', { name: 'View reports' }).click();
     await expect(page.getByText('+16 points vs previous')).toBeVisible();
     await expect(page.locator('summary')).toHaveCount(8);
-    await expect(page.locator('.recharts-area-curve')).toBeVisible();
-    await expect(page.getByText('79%', { exact: true })).toBeVisible();
+    const chart = page.getByRole('slider', { name: 'Assessments score history' });
+    await expect(page.locator('svg[viewBox="0 0 100 100"] polyline')).toBeVisible();
+    const axis = page.getByText('100', { exact: true });
+    await expect(axis).toBeVisible();
+    expect(await axis.evaluate(el => el.clientHeight <= parseFloat(getComputedStyle(el).lineHeight) + 1)).toBe(true);
+    await chart.press('Home');
+    await expect(chart).toHaveAttribute('aria-valuetext', /practice 1, 34%/);
+    await chart.press('End');
+    await expect(chart).toHaveAttribute('aria-valuetext', /practice 6, 81%/);
+    await chart.blur();
+    const readiness = page.getByRole('meter', { name: 'Placement readiness' });
+    await expect(readiness).toHaveAttribute('aria-valuenow', '79');
+    await expect(readiness).toHaveText('79%');
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
     await page.mouse.move(5, 5);
     const tabs = page.getByRole('group', { name: 'Score type' }).getByRole('button');

@@ -85,9 +85,12 @@ function Welcome({ fill }: { fill: (prompt: string) => void }) {
   </div>;
 }
 
+const historyKey = ['chat-conversations'] as const;
+
 export default function CareerChatPage() {
   const client = useQueryClient();
-  const [active, setActive] = useState<string>();
+  const [selected, setSelected] = useState<ChatConversation>();
+  const active = selected?._id;
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   const [filter, setFilter] = useState('');
   const [drawer, setDrawer] = useState(false);
@@ -96,33 +99,48 @@ export default function CareerChatPage() {
   const log = useRef<HTMLDivElement>(null);
   const input = drafts[active ?? 'new'] ?? '';
   const setInput = (value: string) => setDrafts(prev => ({ ...prev, [active ?? 'new']: value }));
-  const chats = useQuery({ queryKey: ['chat-conversations'], queryFn: async () => (await chatApi.getConversations()).data.data });
-  const current = chats.data?.find(chat => chat._id === active);
-  const results = chats.data?.filter(chat => chat.title.toLowerCase().includes(filter.trim().toLowerCase()));
+  const chats = useQuery({
+    queryKey: historyKey,
+    queryFn: async ({ signal }) => (await chatApi.getConversations(signal)).data.data,
+  });
+  const rows = chats.data ?? [];
+  const saved = rows.find(chat => chat._id === active);
+  const current = saved ?? selected;
+  const historyRows = !saved && selected ? [selected, ...rows] : rows;
+  const results = historyRows.filter(chat => chat.title.toLowerCase().includes(filter.trim().toLowerCase()));
   const send = useMutation({
     mutationFn: (message: string) => chatApi.sendMessage(message, active),
-    onSuccess: ({ data }) => {
+    onSuccess: async ({ data }) => {
       const { chat } = data.data;
-      client.setQueryData<ChatConversation[]>(['chat-conversations'], (rows = []) => [chat, ...rows.filter(row => row._id !== chat._id)]);
+      // An earlier history request can finish after a send. Never let it replace the reply.
+      const state = client.getQueryState(historyKey);
+      await client.cancelQueries({ queryKey: historyKey });
+      client.setQueryData<ChatConversation[]>(historyKey, (items = []) => [chat, ...items.filter(row => row._id !== chat._id)]);
+      if (!state?.data || state.status === 'error' || state.fetchStatus !== 'idle') {
+        void client.invalidateQueries({ queryKey: historyKey });
+      }
       setInput('');
-      setActive(chat._id);
+      setSelected(chat);
       setFilter('');
       editor.current?.focus({ preventScroll: true });
     },
   });
   const remove = useMutation({
     mutationFn: (id: string) => chatApi.deleteConversation(id),
-    onSuccess: (_, id) => {
-      client.setQueryData<ChatConversation[]>(['chat-conversations'], (rows = []) => rows.filter(row => row._id !== id));
-      if (active === id) setActive(undefined);
+    onSuccess: async (_, id) => {
+      const refreshing = client.isFetching({ queryKey: historyKey });
+      await client.cancelQueries({ queryKey: historyKey });
+      client.setQueryData<ChatConversation[]>(historyKey, (items = []) => items.filter(row => row._id !== id));
+      if (refreshing) void client.invalidateQueries({ queryKey: historyKey });
+      if (active === id) setSelected(undefined);
       setDrafts(prev => { const next = { ...prev }; delete next[id]; return next; });
       setDeleting(undefined);
       toast.success('Conversation deleted');
     },
   });
-  function open(id?: string) {
+  function open(chat?: ChatConversation) {
     if (send.isPending) return;
-    setActive(id);
+    setSelected(chat);
     send.reset();
     setDrawer(false);
     setFilter('');
@@ -155,17 +173,17 @@ export default function CareerChatPage() {
         value={filter} onChange={e => setFilter(e.target.value)} />
     </label>
     <div className="min-h-0 flex-1 overflow-y-auto p-1">
-      {chats.isLoading ? <Skeleton className="h-24" /> : chats.isError ? <Button variant="secondary" onClick={() => chats.refetch()}>Retry history</Button>
-      : results?.length ? results.map(chat => <div key={chat._id} className={cn('mb-1 flex items-center rounded-xl hover:bg-surface-hover',
+      {chats.isError && <Button variant="secondary" className="mb-3" onClick={() => chats.refetch()}>Retry history</Button>}
+      {chats.isLoading ? <Skeleton className="h-24" /> : results.length ? results.map(chat => <div key={chat._id} className={cn('mb-1 flex items-center rounded-xl hover:bg-surface-hover',
         chat._id === active && 'bg-primary/10 text-primary')}>
         <button type="button" className="min-w-0 flex-1 rounded-xl px-3 py-3 text-left" aria-current={chat._id === active || undefined}
-          onClick={() => open(chat._id)} disabled={send.isPending}>
+          onClick={() => open(chat)} disabled={send.isPending}>
           <span className="block truncate text-sm font-semibold">{chat.title}</span>
           <span className="mt-1 block text-xs text-text-muted">{formatDate(chat.updatedAt)}{drafts[chat._id] && ' · Draft'}</span>
         </button>
         <Button variant="ghost" size="icon" className="size-10 shrink-0 text-text-muted hover:text-error" disabled={send.isPending}
           aria-label={'Delete ' + chat.title} onClick={() => { remove.reset(); setDeleting(chat); }}><Trash2 size={15} /></Button>
-      </div>) : <p className="text-sm leading-6 text-text-muted">{filter ? 'No conversations found.' : 'Your conversations will appear here after your first reply.'}</p>}
+      </div>) : !chats.isError && <p className="text-sm leading-6 text-text-muted">{filter ? 'No conversations found.' : 'Your conversations will appear here after your first reply.'}</p>}
     </div>
   </div>;
 

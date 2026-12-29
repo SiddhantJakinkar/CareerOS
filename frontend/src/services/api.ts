@@ -23,7 +23,11 @@ export const api = axios.create({
   headers: { 'Content-Type': 'application/json' },
 });
 
-api.interceptors.request.use((config: InternalAxiosRequestConfig) => {
+type SessionRequest = InternalAxiosRequestConfig & { _retry?: boolean; _sessionUser?: string };
+api.interceptors.request.use((config: SessionRequest) => {
+  const userId = useAuthStore.getState().user?.id;
+  if (config._retry && config._sessionUser !== userId) throw new axios.CanceledError('Session changed');
+  config._sessionUser = userId;
   const token = getAccessToken();
   if (token && config.headers) {
     config.headers.Authorization = `Bearer ${token}`;
@@ -48,45 +52,52 @@ export function refreshSession(): Promise<string | null> {
   return promise;
 }
 
+const refreshOptions = { withCredentials: true, timeout: 12_000 };
+
 async function requestRefresh(userId: string): Promise<string | null> {
   try {
-    const csrfRes = await axios.get(`${API_URL}/auth/csrf`, { withCredentials: true });
+    const csrfRes = await axios.get(`${API_URL}/auth/csrf`, refreshOptions);
     const csrf = csrfRes.data?.data?.csrfToken as string | undefined;
-    if (!csrf || useAuthStore.getState().user?.id !== userId) return null;
+    if (useAuthStore.getState().user?.id !== userId) return null;
+    if (!csrf) throw new Error('Session check unavailable. Try again.');
 
     const { data } = await axios.post(
       `${API_URL}/auth/refresh`,
       {},
       {
-        withCredentials: true,
+        ...refreshOptions,
         headers: { 'X-CSRF-Token': csrf },
       }
     );
-    const newAccess: string = data.data.accessToken;
-    const newCsrf: string | undefined = data.data.csrfToken;
-    if (!newAccess || data.data.user?.id !== userId || useAuthStore.getState().user?.id !== userId) return null;
-    useAuthStore.getState().setUser(data.data.user);
+    const { accessToken: newAccess, csrfToken: newCsrf, user } = data?.data ?? {};
+    if (useAuthStore.getState().user?.id !== userId) return null;
+    if (!newAccess || !user?.id) throw new Error('Session check unavailable. Try again.');
+    if (user.id !== userId) return null;
+    useAuthStore.getState().setUser(user);
     setAccessToken(newAccess);
     if (newCsrf) setCsrfToken(newCsrf);
     return newAccess;
-  } catch {
-    return null;
+  } catch (error) {
+    // A timeout, 5xx or CSRF failure is not a rejected refresh token. Keep drafts for retry.
+    if (axios.isAxiosError(error) && error.response?.status === 401) return null;
+    throw error;
   }
 }
 
 api.interceptors.response.use(
   (response) => response,
   async (error: AxiosError) => {
-    const original = error.config as InternalAxiosRequestConfig & { _retry?: boolean };
+    const original = error.config as SessionRequest | undefined;
 
     const token = getAccessToken();
     const userId = useAuthStore.getState().user?.id;
     if (error.response?.status !== 401 || !original || original._retry || !token || !userId ||
-        ['/auth/login', '/auth/register', '/auth/google', '/auth/2fa/verify', '/auth/refresh'].includes(original.url ?? '') || original.headers.Authorization !== 'Bearer ' + token) {
+        ['/auth/login', '/auth/register', '/auth/google', '/auth/2fa/verify', '/auth/refresh'].includes(original.url ?? '') || original._sessionUser !== userId) {
       throw error;
     }
     original._retry = true;
-    const access = await refreshSession();
+    // A slower 401 may arrive after another request already refreshed this session.
+    const access = original.headers.Authorization === 'Bearer ' + token ? await refreshSession() : token;
     if (useAuthStore.getState().user?.id !== userId) throw error;
     if (!access) {
       useAuthStore.getState().logout();
@@ -95,6 +106,10 @@ api.interceptors.response.use(
     return api(original);
   }
 );
+
+export function isWhisperQuotaError(error: unknown): boolean {
+  return axios.isAxiosError(error) && error.response?.status === 429 && error.response.data?.code === 'WHISPER_QUOTA';
+}
 
 export function getErrorMessage(error: unknown): string {
   if (axios.isAxiosError(error)) {

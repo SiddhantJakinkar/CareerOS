@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { Request, Response, NextFunction } from 'express';
 import {
   searchJobs,
+  requireOpenJob,
   getRecommendedJobs,
   getTrendingJobs,
   getLatestJobs,
@@ -18,7 +19,7 @@ import { Profile } from '../models/Profile.js';
 import { calculateJobMatch, logActivity } from '../services/recommendation.service.js';
 import { analyzeJobMatch } from '../ai/prompts/index.js';
 import { AppError } from '../middleware/errorHandler.js';
-import { cacheDel, CacheKey } from '../utils/cache.js';
+import { invalidateDashboard } from '../utils/cache.js';
 
 const booleanFlag = z.union([z.boolean(), z.enum(['true', 'false'])])
   .transform((value) => value === true || value === 'true');
@@ -184,6 +185,7 @@ export async function saveJob(req: Request, res: Response, next: NextFunction): 
     const userId = req.user!.userId;
     const jobId = String(req.params.id);
 
+    await requireOpenJob(jobId);
     const saved = await SavedJob.findOneAndUpdate(
       { userId, jobId },
       { userId, jobId },
@@ -198,7 +200,7 @@ export async function saveJob(req: Request, res: Response, next: NextFunction): 
       { upsert: true, new: true }
     );
 
-    await cacheDel(CacheKey.dashboard(userId));
+    await invalidateDashboard(userId);
     await logActivity(userId, 'save', 'job', jobId);
     res.json({ success: true, data: saved });
   } catch (error) {
@@ -210,7 +212,7 @@ export async function unsaveJob(req: Request, res: Response, next: NextFunction)
   try {
     const userId = req.user!.userId;
     await SavedJob.deleteOne({ userId, jobId: req.params.id });
-    await cacheDel(CacheKey.dashboard(userId));
+    await invalidateDashboard(userId);
     res.json({ success: true, message: 'Job unsaved' });
   } catch (error) {
     next(error);

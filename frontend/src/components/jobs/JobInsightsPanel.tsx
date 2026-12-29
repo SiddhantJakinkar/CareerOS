@@ -1,6 +1,5 @@
 import { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { motion, AnimatePresence } from 'framer-motion';
 import { toast } from 'sonner';
 import {
   Building2,
@@ -53,18 +52,7 @@ function Section({
         </div>
         <ChevronDown className={cn('h-4 w-4 transition-transform', open && 'rotate-180')} />
       </button>
-      <AnimatePresence>
-        {open && (
-          <motion.div
-            initial={{ height: 0, opacity: 0 }}
-            animate={{ height: 'auto', opacity: 1 }}
-            exit={{ height: 0, opacity: 0 }}
-            className="overflow-hidden"
-          >
-            <CardContent className="border-t border-border pt-4">{children}</CardContent>
-          </motion.div>
-        )}
-      </AnimatePresence>
+      {open && <CardContent className="reveal-panel border-t border-border pt-4">{children}</CardContent>}
     </Card>
   );
 }

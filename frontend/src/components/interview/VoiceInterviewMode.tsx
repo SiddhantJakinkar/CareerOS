@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Mic, Square, Volume2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
-import { getErrorMessage } from '@/services/api';
+import { getErrorMessage, isWhisperQuotaError } from '@/services/api';
 import { voiceApi } from '@/services/endpoints';
 
 interface VoiceProps {
@@ -16,7 +16,7 @@ interface VoiceProps {
 
 export function VoiceInterviewMode({ question, busy, setBusy, useGemini, setUseGemini, onTranscript }: VoiceProps) {
   const [recording, setRecording] = useState(false);
-  const [failed, setFailed] = useState<{ audio: Blob; reason: string; gemini: boolean }>();
+  const [failed, setFailed] = useState<{ audio: Blob; reason: string; gemini: boolean; quota: boolean }>();
   const recorder = useRef<MediaRecorder | null>(null);
   const mounted = useRef(false);
   const timer = useRef<number | undefined>(undefined);
@@ -61,7 +61,7 @@ export function VoiceInterviewMode({ question, busy, setBusy, useGemini, setUseG
         onTranscript(text);
       }
     } catch (error) {
-      if (mounted.current) setFailed({ audio, reason: getErrorMessage(error), gemini });
+      if (mounted.current) setFailed({ audio, reason: getErrorMessage(error), gemini, quota: isWhisperQuotaError(error) });
     } finally {
       if (mounted.current) setBusy(false);
     }
@@ -110,10 +110,13 @@ export function VoiceInterviewMode({ question, busy, setBusy, useGemini, setUseG
       <p role="alert">{failed.reason}</p>
       <p>Type below or record a new answer. Your current clip stays here until you leave or start recording again.</p>
       {failed.audio.size > 0 && <div className="flex flex-wrap gap-2">
-        <Button size="sm" className="h-auto min-h-10 whitespace-normal" variant="secondary" disabled={busy}
+        {failed.quota ? <Button size="sm" className="h-auto min-h-10 whitespace-normal" disabled={busy}
+          onClick={() => { setUseGemini(true); void transcribe(failed.audio, true); }}>
+          Use Gemini for this clip and round
+        </Button> : <Button size="sm" className="h-auto min-h-10 whitespace-normal" variant="secondary" disabled={busy}
           onClick={() => transcribe(failed.audio, failed.gemini)}>
           Retry with {failed.gemini ? 'Gemini' : 'Whisper'}
-        </Button>
+        </Button>}
         {!failed.gemini && <Button size="sm" className="h-auto min-h-10 whitespace-normal" variant="secondary" disabled={busy}
           onClick={() => transcribe(failed.audio, true)}>Transcribe clip with Gemini</Button>}
       </div>}

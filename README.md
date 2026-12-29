@@ -6,12 +6,12 @@ A production-grade AI-powered career operating system for students and freshers.
 
 | Layer | Technologies |
 |-------|-------------|
-| Frontend | React 19, TypeScript, Vite, Tailwind CSS, shadcn/ui, Framer Motion, Zustand, TanStack Query |
+| Frontend | React 19, TypeScript, Vite, Tailwind CSS, shadcn/ui, CSS animations and SVG, Zustand, TanStack Query |
 | Backend | Node.js, Express, TypeScript, JWT, bcrypt |
 | Database | MongoDB Atlas, Mongoose |
 | AI | Google Gemini API, OpenAI Whisper API, Web Speech API |
 | Storage | Cloudinary |
-| Job APIs | Remotive, Arbeitnow, JSearch |
+| Job APIs | Adzuna India, JSearch, Remotive |
 
 ## Project Structure
 
@@ -72,6 +72,9 @@ npm run dev
 
 ## Student workflows
 
+- In **Preparation → Assessments**, you can reopen a timed attempt in the same browser tab, including after a reload. The deadline continues while you are away. If the deadline passes while another page is open, the saved answers submit when you reopen the test. Signing out or closing the tab clears local drafts.
+- Submitting locks the answers. If confirmation is interrupted, use **Retry submission** to send the same answers and elapsed time. A new attempt receives a new ID. Skipped questions count toward the total for their topic as well as the overall score.
+
 - **Career Copilot** lets you search recent conversations and insert starter questions. Enter sends a message and Shift + Enter adds a line. Each chat keeps its own unsent draft while the page is open. Leaving the page or reloading clears unsent drafts.
 - In **Resume & profile → LinkedIn Analyzer**, enter a LinkedIn profile URL and paste 50–3,000 characters of profile text. The analysis uses the pasted text. Review your five sections in score order. Suggestions are saved to **Progress & reports** and the checklist resets when you close the review.
 - Open **Notifications** with the bell. All updates shows the latest 50 notifications. Unread shows up to 50 unread items, including older ones. Mark all as read applies to the entire inbox.
@@ -93,6 +96,50 @@ npm run dev
 - Audio transcription uses Whisper by default and needs a working WHISPER_API_KEY. Select **Use Gemini instead of Whisper** to use the configured Gemini account for new recordings in that round. On a failed upload you can retry the clip with the same provider, choose **Transcribe clip with Gemini** for that clip, record again or type. The live timer pauses while you recover. Unsaved clips are kept in memory and are lost if you leave or reload.
 - Open a completed interview from the report library to review each answer. New rounds average the five areas equally across evaluated answers. A skipped live question is excluded and a graded zero counts. Existing completed scores are preserved.
 
+## Phase 4 performance and reliability checks
+
+Run these commands from the repository root after installing both packages.
+
+```bash
+npm --prefix backend test
+npm --prefix backend run lint
+npm --prefix backend run build
+npm --prefix frontend test
+npm --prefix frontend run lint
+npm --prefix frontend run build
+npm --prefix frontend run check:bundle
+npm --prefix frontend run test:browser
+```
+
+The bundle check follows static imports in the Vite manifest, counts each shared JavaScript file once per route and gzips each file independently. CI fails if a route exceeds its budget. These numbers exclude CSS, images, fonts and API responses. Measure load times separately on a deployed site.
+
+| Route | Before (gzip bytes) | Phase 4 (gzip bytes) | Budget (gzip bytes) |
+|---|---:|---:|---:|
+| Landing | 204,059 | 112,594 | 125,000 |
+| Sign in | 208,954 | 168,593 | 185,000 |
+| Dashboard | 203,474 | 162,617 | 180,000 |
+| Reports | 298,958 | 162,756 | 180,000 |
+
+- The public page defers the account workspace until navigation. A failed route download offers a manual reload.
+- Temporary session refresh failures preserve drafts in the current tab. Signing out clears them. Dashboard and reports show the last successful update time if refreshing fails.
+- If Whisper reports exhausted quota, use Gemini for the current clip or for the clip and the rest of the round. Changing providers requires an explicit choice. You can also type your answer.
+- In the score chart, use the arrow keys to review attempts. Home and End select the first and last attempt.
+- Deploy the backend first to enable the compact dashboard response. The existing dashboard endpoint still serves the full response by default.
+
+## Phase 4.1 job imports and cleanup
+
+The student search, recommendations, latest jobs and trending jobs read the active MongoDB catalog. The legacy `live` and `forceFetch` search flags cannot spend JSearch credits. The existing privileged ad-hoc route uses Remotive only.
+
+- The scheduler checks for work shortly after startup and every half hour. MongoDB stores an independent next eligible time and rotation cursor for each provider. All backend instances using the same database share these reservations.
+- JSearch gets at most one single-page request every four hours, up to 186 in a rolling 31 days. Failed requests count. A 429 pauses JSearch through the next UTC month boundary or a later Retry-After time. External consumers of the same key can still use its quota.
+- JSearch requests a three-day window to allow for delayed and rounded posting times. Adzuna checks one page every 30 minutes. The rotation alternates nationwide and city queries. Over a full rotation, each role reaches all ten primary cities on each feed. A single page per query samples available openings. The importer validates each row independently so one malformed record cannot discard the rest of a page.
+- Imported listings expire after 30 days from posting or first observation, whichever comes first. Earlier provider deadlines take precedence. Manual jobs follow their own deadlines. A repeat import cannot renew an existing listing. If two confirmed copies disagree, the earliest known posting, first observation and deadline determine the cutoff. Previously saved jobs and application history stay accessible after expiry.
+- An external ID and provider identify an existing record. A second unique index catches repeat listings with different IDs when company, title, location, job type, work mode, detailed description and normalized application URL agree. Ambiguous matches remain separate. The original keeps its unique key after expiry, so an identical listing with a new provider ID stays archived. A genuinely new opening with all the same fields and the same application URL also matches the archive. Distinct requisition URLs stay independent.
+
+### Catalog maintenance
+
+From `backend`, run `node --import tsx scripts/maintain-jobs.mjs` for a read-only preview. Add `--verify` to rehearse inside a transaction that rolls back, or `--apply` to create indexes, archive confirmed duplicates and expired listings, and verify a second scan before commit. Both transaction modes require Atlas or a replica set. Add `--pause-jsearch` to an apply run if the provider quota is already exhausted. These commands do not call any job provider. The scheduled worker rechecks legacy imports, including older archives, when upgrading to catalog version 2. Normal runs archive newly expired listings and retain their keys. Atlas uses a transaction for multi-record cleanup. Standalone MongoDB falls back to ordered writes with modification checks.
+
 ## Optional live verification
 
 The automated browser suite uses simulated media and API responses. Run these checks manually from the repository root with dependencies installed and the backend environment configured. The camera and speech checks require Chrome. Speech synthesis also requires Windows PowerShell and System.Speech.
@@ -101,6 +148,7 @@ The automated browser suite uses simulated media and API responses. Run these ch
 |---|---|
 | `node frontend/scripts/check-camera.mjs` | Opens the real camera in an isolated local page, checks five frames and releases the stream. It requests no microphone access and saves no media. |
 | `cd backend` | Run the remaining commands from the backend directory. |
+| `node --import tsx scripts/check-dashboard.mjs` | Compares full and compact dashboard JSON for a synthetic student using the current job catalog. Checks scores, job rankings, field selection and rollback in six collections. |
 | `node --import tsx scripts/check-live.mjs --database-only` | Pings MongoDB, writes and reads a synthetic interview, then verifies rollback. Look for the atlas flag to confirm an Atlas host. |
 | `node --import tsx scripts/check-live.mjs` | Adds live Gemini question generation, answer evaluation and report retrieval. |
 | `node --import tsx scripts/check-speech.mjs --live-turn` | Records computer-generated speech as WebM in Chrome, checks Gemini transcription, submits a final live answer and verifies the report and notification. |
@@ -124,7 +172,7 @@ The provider calls use real quota. The database tests use synthetic IDs, abort t
 | Coding | GET /tests, /:id, POST /submit |
 | Skills | GET /skills/gap, POST/GET /skills/roadmap, PATCH /skills/roadmap/:id |
 | LinkedIn | POST /linkedin/analyze |
-| Dashboard | GET /dashboard, /dashboard/reports, /dashboard/analytics. Use ?view=progress for the feedback history without answer submissions. |
+| Dashboard | GET /dashboard, /dashboard/reports and /dashboard/analytics. Use `/dashboard?view=summary` for home screen data and `/dashboard/analytics?view=progress` for feedback history without submissions. |
 | Chat | GET/POST /chat, DELETE /chat/:id |
 | Insights | POST /insights/company-research, /salary-prediction, /auto-apply/:jobId |
 | Placement | GET /placement/overview, /colleges, /students/:id (counselor/admin) |
@@ -146,11 +194,10 @@ Roles: `user` (default), `counselor`, `admin`
 
 ## Security & Production Upgrades
 
-- **httpOnly refresh cookies** — refresh token not stored in `localStorage` (XSS-safe)
-- **CSRF protection** — double-submit token on cookie-auth routes (`/auth/refresh`, `/auth/logout`)
-- **Access token in memory** — short-lived JWT kept in session memory only
-- **Redis cache** (optional `REDIS_URL`) — shared cache across instances; falls back to in-memory
-- **API versioning** — `/api/v1/*` and `/api/*` (same routes)
+- The API uses an httpOnly refresh cookie and a double-submit CSRF token on refresh and logout. The browser stores the short-lived access token in memory and sessionStorage.
+- API responses use `private, no-store`. Vercel serves Vite assets under `/assets/` with a one-year immutable cache policy.
+- Redis is optional. A failed connection or cache command switches the process to local caching until restart. Each process stores up to 500 entries with a combined serialized size of 16 MiB. During fallback, invalidations stay local to each instance and shared entries can remain stale until their TTL expires.
+- Use `/api/health` for liveness and `/api/ready` for MongoDB readiness. SIGTERM and SIGINT stop new requests and scheduled jobs. The server allows up to 25 seconds for active requests, the current job sync and storage shutdown.
 - **Helmet CSP** — Content-Security-Policy headers
 - **Audit logging** — security events in `AuditLog` collection
 - **Email verification** — on register (SMTP optional; dev logs link)

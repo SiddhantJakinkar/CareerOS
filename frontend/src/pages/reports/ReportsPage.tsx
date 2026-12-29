@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/button';
 import { ToolArt } from '@/components/ToolArt';
 import { CircularProgress } from '@/components/ui/motion';
 import { PageSkeleton } from '@/components/ui/skeleton';
+import { RefreshNotice } from '@/components/ui/RefreshNotice';
 import { ErrorState } from '@/components/ui/empty-state';
 import { formatDate } from '@/lib/utils';
 import { progressHistory, recentHistory, type Entry, type ProgressReport } from '@/lib/reports';
@@ -33,7 +34,7 @@ function CurrentReadiness({ report }: { report: ProgressReport }) {
   return <Card className="flex flex-col">
     <h2 className="text-xl font-bold">Current readiness</h2>
     <div className="my-auto flex items-center gap-4 py-5">
-      <CircularProgress className="shrink-0" size={92} value={report.placementReadiness} />
+      <CircularProgress label="Placement readiness" className="shrink-0" size={92} value={report.placementReadiness} />
       <p className="text-sm leading-relaxed text-text-muted">Based on your current profile scores. Areas without a score count as zero.</p>
     </div>
     {rows.map(row => <Link key={row.href} to={row.href}
@@ -120,17 +121,19 @@ function ReportLibrary({ entries }: { entries: Entry[] }) {
 export default function ReportsPage() {
   const [days, setDays] = useState(0);
   const [selected, setSelected] = useState<Series>();
-  const { data, isLoading, error, refetch } = useQuery({
+  const { data, isLoading, error, refetch, isPaused, isFetching, dataUpdatedAt } = useQuery({
     queryKey: ['analytics', 'progress'],
     staleTime: 0,
     queryFn: async () => (await dashboardApi.getAnalytics()).data.data,
   });
   const entries = useMemo(() => data ? recentHistory(progressHistory(data), days) : [], [data, days]);
   if (isLoading) return <PageSkeleton />;
-  if (error || !data) return <ErrorState onRetry={() => refetch()} />;
+  if (!data && isPaused) return <p role="status" className="py-16 text-center">Waiting for a connection. This page will load when you’re back online.</p>;
+  if (!data) return <ErrorState onRetry={() => refetch()} />;
   const latest = entries.find(entry => entry.score != null && seriesKeys.some(key => entry.type === key));
   const type = selected ?? seriesKeys.find(key => key === latest?.type) ?? 'coding';
   return <div className="space-y-5">
+    {(error || isPaused) && <RefreshNotice updatedAt={dataUpdatedAt} onRetry={() => refetch()} paused={isPaused} fetching={isFetching} />}
     <div className="flex flex-wrap items-center justify-between gap-4">
       <div>
         <h1 className="text-3xl font-bold">Progress &amp; reports</h1>

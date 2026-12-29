@@ -1,6 +1,7 @@
-import { cacheDel, CacheKey } from '../utils/cache.js';
+import { cacheDel, CacheKey, invalidateDashboard } from '../utils/cache.js';
 import { z } from 'zod';
 import { Request, Response, NextFunction } from 'express';
+import { requireOpenJob } from '../services/job.service.js';
 import { SavedJob } from '../models/SavedJob.js';
 import { Application } from '../models/Application.js';
 import { CoverLetter } from '../models/CoverLetter.js';
@@ -31,6 +32,7 @@ export const coverLetterSchema = z.object({
 });
 
 async function ensureBookmark(userId: string, jobId: string) {
+  await requireOpenJob(jobId);
   await SavedJob.updateOne({ userId, jobId }, { $setOnInsert: { userId, jobId } }, { upsert: true });
 }
 
@@ -39,10 +41,8 @@ export async function createApplication(req: Request, res: Response, next: NextF
     const userId = req.user!.userId;
     const { jobId, status = 'saved', notes } = req.body;
 
-    const job = await Job.findById(jobId);
-    if (!job) throw new AppError('Job not found', 404);
-
     if (status === 'saved') await ensureBookmark(userId, jobId);
+    else if (!await Job.exists({ _id: jobId })) throw new AppError('Job not found', 404);
     const previous = await Application.findOne({ userId, jobId });
     if (previous && (previous.status === status || ['saved', 'applied'].includes(status) && previous.status !== 'saved')) {
       res.json({ success: true, data: previous });
@@ -62,7 +62,7 @@ export async function createApplication(req: Request, res: Response, next: NextF
       { upsert: true, new: true }
     );
 
-    await cacheDel(CacheKey.dashboard(userId));
+    await invalidateDashboard(userId);
     await logActivity(userId, 'create', 'application', application!._id.toString());
     res.status(201).json({ success: true, data: application });
   } catch (error) {
@@ -107,7 +107,7 @@ export async function updateApplication(req: Request, res: Response, next: NextF
     }
     if (notes !== undefined) application.notes = notes;
     await application.save();
-    await cacheDel(CacheKey.dashboard(userId));
+    await invalidateDashboard(userId);
 
     if (changed) {
       await createNotification(

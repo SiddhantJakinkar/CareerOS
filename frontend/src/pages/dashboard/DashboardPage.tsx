@@ -8,6 +8,7 @@ import { Card, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { PageSkeleton } from '@/components/ui/skeleton';
+import { RefreshNotice } from '@/components/ui/RefreshNotice';
 import { ErrorState } from '@/components/ui/empty-state';
 import { CircularProgress } from '@/components/ui/motion';
 import { formatDate } from '@/lib/utils';
@@ -24,14 +25,15 @@ function PanelLink({ to, children }: { to: string; children: string }) {
 export default function DashboardPage() {
   const user = useAuthStore(s => s.user);
   const stream = useAuthStore(s => s.profile?.academicStream);
-  const { data, isLoading, error, refetch } = useQuery({
+  const { data, isLoading, error, refetch, isPaused, isFetching, dataUpdatedAt } = useQuery({
     queryKey: ['dashboard'],
     staleTime: 0,
     queryFn: async () => (await dashboardApi.get()).data.data,
   });
 
   if (isLoading) return <PageSkeleton />;
-  if (error || !data) return <ErrorState onRetry={() => refetch()} />;
+  if (!data && isPaused) return <p role="status" className="py-16 text-center">Waiting for a connection. This page will load when you’re back online.</p>;
+  if (!data) return <ErrorState onRetry={() => refetch()} />;
 
   const resumeStatus = data.resume?.status ?? 'not_uploaded';
   const hasResumeScore = resumeStatus === 'analyzed';
@@ -55,6 +57,7 @@ export default function DashboardPage() {
 
   return (
     <div className="student-home space-y-5">
+      {(error || isPaused) && <RefreshNotice updatedAt={dataUpdatedAt} onRetry={() => refetch()} paused={isPaused} fetching={isFetching} />}
       <section className="student-welcome">
         <div className="relative max-w-[68%]">
           <p className="mb-2.5 text-xs font-bold tracking-widest text-primary uppercase">
@@ -73,7 +76,7 @@ export default function DashboardPage() {
 
       <section className="score-grid" aria-label="Placement progress">
         <Card className="readiness">
-          <CircularProgress value={data.placementReadiness ?? 0} size={95} strokeWidth={8} className="shrink-0" />
+          <CircularProgress label="Placement readiness" value={data.placementReadiness ?? 0} size={95} strokeWidth={8} className="shrink-0" />
           <div>
             <CardTitle>Placement readiness</CardTitle>
             <p className="mt-1 text-[13px] leading-relaxed text-text-muted">Based on {getReadinessFactors(stream)}.</p>

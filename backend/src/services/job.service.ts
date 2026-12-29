@@ -1,3 +1,5 @@
+import { AppError } from '../middleware/errorHandler.js';
+import { isClosed, openListings } from '../jobs/catalogRules.js';
 import { trusted } from 'mongoose';
 import { Job, IJob } from '../models/Job.js';
 import { Profile, type IProfile } from '../models/Profile.js';
@@ -61,7 +63,7 @@ async function runJobQuery(
   const limit = Math.min(filters.limit ?? 20, 50);
   const skip = (page - 1) * limit;
 
-  const query: Record<string, unknown> = {};
+  const query: Record<string, unknown> = openListings();
 
   if (filters.search) {
     const sanitized = sanitizeMongoQuery(filters.search);
@@ -87,7 +89,7 @@ async function runJobQuery(
   if (filters.salaryMin) query.salaryMin = trusted({ $gte: filters.salaryMin });
 
   let [jobs, total] = await Promise.all([
-    Job.find(query).sort({ postedAt: -1 }).skip(skip).limit(limit).lean(),
+    Job.find(query).sort({ postedAt: -1, _id: -1 }).skip(skip).limit(limit).lean(),
     Job.countDocuments(query),
   ]);
 
@@ -104,7 +106,7 @@ async function runJobQuery(
     delete regexQuery.$text;
 
     [jobs, total] = await Promise.all([
-      Job.find(regexQuery).sort({ postedAt: -1 }).skip(skip).limit(limit).lean(),
+      Job.find(regexQuery).sort({ postedAt: -1, _id: -1 }).skip(skip).limit(limit).lean(),
       Job.countDocuments(regexQuery),
     ]);
   }
@@ -120,32 +122,16 @@ export async function syncOnlineJobs(
 }
 
 export async function searchJobs(filters: JobSearchFilters): Promise<JobSearchResult> {
-  let fetchedFromNetwork: NetworkFetchStats | undefined;
-  let profile: IProfile | null = null;
-
-  if (filters.userId) {
-    profile = await Profile.findOne({ userId: filters.userId });
-  }
-
+  // Students always read the catalog, even when an older client sends live/forceFetch.
+  const profile = !filters.location?.trim() && filters.userId
+    ? await Profile.findOne({ userId: filters.userId }) : null;
   const resolvedLocation = resolveSearchLocation(filters, profile);
-
-  if (filters.live === true && filters.userId) {
-    const networkOptions: NetworkFetchOptions = {
-      search: filters.search,
-      location: resolvedLocation,
-      jobType: filters.jobType,
-      academicStream: profile?.academicStream,
-      targetRole: profile?.careerPreferences?.targetRole,
-    };
-
-    fetchedFromNetwork = await fetchJobsFromNetwork(networkOptions, filters.forceFetch ?? false);
-  }
 
   const { jobs, total } = await runJobQuery({
     ...filters,
     location: filters.location || resolvedLocation,
   });
-  return { jobs, total, fetchedFromNetwork };
+  return { jobs, total };
 }
 
 export async function getRecommendedJobs(userId: string, limit = 10, currentProfile?: IProfile): Promise<JobWithMatch[]> {
@@ -159,14 +145,14 @@ export async function getRecommendedJobs(userId: string, limit = 10, currentProf
 }
 
 export async function getTrendingJobs(limit = 10): Promise<IJob[]> {
-  const indiaQuery = buildIndiaLocationMongoQuery('India');
+  const indiaQuery = { ...openListings(), ...buildIndiaLocationMongoQuery('India') };
   const jobs = await Job.find({ ...indiaQuery, isTrending: true }).sort({ viewCount: -1 }).limit(limit).lean();
   return jobs as unknown as IJob[];
 }
 
 export async function getLatestJobs(limit = 20): Promise<IJob[]> {
-  const indiaQuery = buildIndiaLocationMongoQuery('India');
-  const jobs = await Job.find(indiaQuery).sort({ postedAt: -1 }).limit(limit).lean();
+  const indiaQuery = { ...openListings(), ...buildIndiaLocationMongoQuery('India') };
+  const jobs = await Job.find(indiaQuery).sort({ postedAt: -1, _id: -1 }).limit(limit).lean();
   return jobs as unknown as IJob[];
 }
 
@@ -174,11 +160,13 @@ export async function getJobSyncStatusInfo() {
   return getJobSyncStatus();
 }
 
-export async function getJobById(jobId: string): Promise<IJob | null> {
+export async function requireOpenJob(jobId: string) {
   const job = await Job.findById(jobId);
-  if (job) {
-    job.viewCount += 1;
-    await job.save();
-  }
-  return job;
+  if (!job) throw new AppError('Job not found', 404);
+  if (isClosed(job)) throw new AppError('This listing is no longer available to save.', 410);
+}
+
+export async function getJobById(jobId: string): Promise<IJob | null> {
+  // A view is not a content edit. Avoid invalidating concurrent catalog updates.
+  return Job.findByIdAndUpdate(jobId, { $inc: { viewCount: 1 } }, { new: true, timestamps: false });
 }
