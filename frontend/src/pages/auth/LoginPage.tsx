@@ -106,7 +106,12 @@ export default function LoginPage() {
       ) : (
         <form key="login" onSubmit={handleSubmit(onSubmit)} className="space-y-5">
           <Input label="Email" type="email" autoComplete="email" placeholder="you@example.com" error={errors.email?.message} {...register('email')} />
-          <Input label="Password" type="password" autoComplete="current-password" placeholder="Enter your password" error={errors.password?.message} {...register('password')} />
+          <div>
+            <Input label="Password" type="password" autoComplete="current-password" placeholder="Enter your password" error={errors.password?.message} {...register('password')} />
+            <div className="mt-2 text-right">
+              <Link to="/forgot-password" className="inline-flex min-h-8 items-center text-sm font-semibold text-primary hover:underline">Forgot password?</Link>
+            </div>
+          </div>
           <Button type="submit" className="w-full" loading={loading}>Sign in <ArrowRight size={17} /></Button>
         </form>
       )}

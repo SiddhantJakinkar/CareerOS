@@ -194,6 +194,16 @@ Roles: `user` (default), `counselor`, `admin`
 
 ## Security & Production Upgrades
 
+### Password recovery
+
+Use **Forgot password?** on the sign-in page to request a link. The link expires in 15 minutes, works once and is replaced by a newer request. Google-only accounts keep their existing sign-in method. After resetting, sign in with the new password and complete any configured two-factor check.
+
+- Configure the backend with SMTP delivery and place the public HTTPS web app origin first in `FRONTEND_URL`. For local development, use `http://localhost:5173`. Reset links are never returned by the API or printed in the mail preview.
+- `POST /api/auth/forgot-password` accepts an email. The same accepted response covers unknown addresses and throttled accounts. Wait one minute before requesting another link.
+- `POST /api/auth/reset-password` accepts the token and new password. Only a digest is stored. A successful reset revokes old sessions and pending 2FA challenges, clears login lockouts and sends a password change notice. New passwords use 8–72 characters with uppercase, lowercase, a digit and an allowed symbol.
+
+### Session and service protections
+
 - The API uses an httpOnly refresh cookie and a double-submit CSRF token on refresh and logout. The browser stores the short-lived access token in memory and sessionStorage.
 - API responses use `private, no-store`. Vercel serves Vite assets under `/assets/` with a one-year immutable cache policy.
 - Redis is optional. A failed connection or cache command switches the process to local caching until restart. Each process stores up to 500 entries with a combined serialized size of 16 MiB. During fallback, invalidations stay local to each instance and shared entries can remain stale until their TTL expires.

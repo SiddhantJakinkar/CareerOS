@@ -11,6 +11,8 @@ import { PageSkeleton } from '@/components/ui/skeleton';
 const AppLayout = lazy(() => import('@/components/layout/AppLayout').then(({ AppLayout }) => ({ default: AppLayout })));
 const LoginPage = lazy(() => import('@/pages/auth/LoginPage'));
 const RegisterPage = lazy(() => import('@/pages/auth/RegisterPage'));
+const ForgotPasswordPage = lazy(() => import('@/pages/auth/ForgotPasswordPage'));
+const ResetPasswordPage = lazy(() => import('@/pages/auth/ResetPasswordPage'));
 const VerifyEmailPage = lazy(() => import('@/pages/auth/VerifyEmailPage'));
 const OnboardingPage = lazy(() => import('@/pages/onboarding/OnboardingPage'));
 const DashboardPage = lazy(() => import('@/pages/dashboard/DashboardPage'));
@@ -55,7 +57,12 @@ function LazyPage({ children }: { children: React.ReactNode }) {
 
 export default function AccountApp() {
   const userId = useAuthStore((s) => s.user?.id);
-  return <Session key={userId ?? 'guest'} />;
+  // Email links must work even when the browser has a stale or unavailable session.
+  return <Routes>
+    <Route path="/forgot-password" element={<LazyPage><ForgotPasswordPage /></LazyPage>} />
+    <Route path="/reset-password" element={<LazyPage><ResetPasswordPage /></LazyPage>} />
+    <Route path="*" element={<Session key={userId ?? 'guest'} />} />
+  </Routes>;
 }
 
 // A fresh provider isolates cached results and pending mutations between accounts.

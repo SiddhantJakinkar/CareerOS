@@ -92,7 +92,8 @@ api.interceptors.response.use(
     const token = getAccessToken();
     const userId = useAuthStore.getState().user?.id;
     if (error.response?.status !== 401 || !original || original._retry || !token || !userId ||
-        ['/auth/login', '/auth/register', '/auth/google', '/auth/2fa/verify', '/auth/refresh'].includes(original.url ?? '') || original._sessionUser !== userId) {
+        ['/auth/login', '/auth/register', '/auth/google', '/auth/2fa/verify', '/auth/refresh',
+          '/auth/forgot-password', '/auth/reset-password'].includes(original.url ?? '') || original._sessionUser !== userId) {
       throw error;
     }
     original._retry = true;

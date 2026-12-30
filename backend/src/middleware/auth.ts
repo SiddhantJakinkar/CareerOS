@@ -1,5 +1,6 @@
 import { Request, Response, NextFunction } from 'express';
 import { verifyAccessToken, TokenPayload } from '../utils/jwt.js';
+import { User } from '../models/User.js';
 import { AppError } from './errorHandler.js';
 
 declare module 'express-serve-static-core' {
@@ -8,33 +9,38 @@ declare module 'express-serve-static-core' {
   }
 }
 
-export function authenticate(req: Request, _res: Response, next: NextFunction): void {
-  const authHeader = req.headers.authorization;
-  if (!authHeader?.startsWith('Bearer ')) {
-    next(new AppError('Unauthorized', 401));
+// The global limiter and protected routes share the same verified principal per request.
+// Legacy accounts and tokens both have no version until their first password reset.
+async function identify(req: Request): Promise<TokenPayload | undefined> {
+  if (req.user) return req.user;
+  const header = req.headers.authorization;
+  if (!header?.startsWith('Bearer ')) return;
+  let payload: TokenPayload;
+  try {
+    payload = verifyAccessToken(header.slice(7));
+  } catch {
     return;
   }
-
-  const token = authHeader.split(' ')[1];
-  try {
-    req.user = verifyAccessToken(token);
-    next();
-  } catch {
-    next(new AppError('Invalid or expired token', 401));
-  }
+  const active = await User.exists({ _id: payload.userId, sessionVersion: payload.sessionVersion ?? null });
+  return active ? payload : undefined;
 }
 
-export function optionalAuthenticate(req: Request, _res: Response, next: NextFunction): void {
-  const authHeader = req.headers.authorization;
-  if (!authHeader?.startsWith('Bearer ')) {
-    next();
+export async function authenticate(req: Request, _res: Response, next: NextFunction): Promise<void> {
+  try {
+    req.user = await identify(req);
+  } catch (error) {
+    next(error);
     return;
   }
+  next(req.user ? undefined : new AppError('Invalid or expired token', 401));
+}
 
+export async function optionalAuthenticate(req: Request, _res: Response, next: NextFunction): Promise<void> {
   try {
-    req.user = verifyAccessToken(authHeader.split(' ')[1]);
-  } catch {
-    // Public job search still works without auth
+    req.user = await identify(req);
+  } catch (error) {
+    next(error);
+    return;
   }
   next();
 }

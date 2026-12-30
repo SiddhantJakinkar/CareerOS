@@ -11,6 +11,7 @@ function getTransporter(): nodemailer.Transporter | null {
       host: env.SMTP_HOST,
       port: env.SMTP_PORT,
       secure: env.SMTP_SECURE,
+      requireTLS: env.NODE_ENV === 'production' && !env.SMTP_SECURE,
       auth: env.SMTP_USER
         ? { user: env.SMTP_USER, pass: env.SMTP_PASS }
         : undefined,

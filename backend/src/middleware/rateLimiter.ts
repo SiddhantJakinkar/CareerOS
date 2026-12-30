@@ -23,6 +23,14 @@ export const authLimiter = rateLimit({
   skip: (req) => req.path === '/refresh',
 });
 
+export const recoveryLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 10,
+  message: { success: false, message: 'Too many reset requests. Try again in 15 minutes.' },
+  standardHeaders: true,
+  legacyHeaders: false,
+});
+
 export const aiLimiter = rateLimit({
   windowMs: 60 * 1000,
   max: 15,

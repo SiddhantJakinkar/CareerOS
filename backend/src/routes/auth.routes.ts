@@ -13,6 +13,8 @@ import {
   enableTwoFactor,
   verifyTwoFactor,
   registerSchema,
+  forgotPasswordSchema,
+  resetPasswordSchema,
   loginSchema,
   googleAuthSchema,
   refreshSchema,
@@ -23,13 +25,16 @@ import {
 import { validate } from '../middleware/validate.js';
 import { authenticate } from '../middleware/auth.js';
 import { csrfProtection } from '../middleware/csrf.js';
-import { authLimiter } from '../middleware/rateLimiter.js';
+import { forgotPassword, resetPassword } from '../controllers/passwordRecovery.controller.js';
+import { authLimiter, recoveryLimiter } from '../middleware/rateLimiter.js';
 
 const router = Router();
 
 router.get('/csrf', getCsrf);
 router.post('/register', authLimiter, validate(registerSchema), register);
 router.post('/login', authLimiter, validate(loginSchema), login);
+router.post('/forgot-password', recoveryLimiter, validate(forgotPasswordSchema), forgotPassword);
+router.post('/reset-password', authLimiter, validate(resetPasswordSchema), resetPassword);
 router.post('/google', authLimiter, validate(googleAuthSchema), googleAuth);
 router.post('/refresh', csrfProtection, validate(refreshSchema), refresh);
 router.post('/verify-email', validate(verifyEmailSchema), verifyEmail);
