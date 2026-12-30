@@ -8,6 +8,7 @@ const AccountApp = lazy(() => import('@/AccountApp'));
 
 const routeTitles: Record<string, string> = {
   dashboard: 'Dashboard', login: 'Sign in', register: 'Create account', 'verify-email': 'Verify email',
+  'forgot-password': 'Forgot password', 'reset-password': 'Reset password',
   onboarding: 'Set up your profile', 'career-chat': 'Career Copilot', jobs: 'Job search',
   'resume-builder': 'Resume Builder', 'resume-analyzer': 'Resume Analyzer', 'ai-interview': 'AI Interview',
   interview: 'Screening interview', coding: 'Assessments', 'skill-gap': 'Skill Gap', roadmap: 'Roadmap',

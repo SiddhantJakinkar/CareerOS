@@ -408,6 +408,8 @@ it('applies separate limits to verified students behind the same IP and keeps an
   const { authenticate, optionalAuthenticate } = await import('../middleware/auth.js');
   const { generateAccessToken } = await import('../utils/jwt.js');
   const token = (id: string) => generateAccessToken({ userId: id, role: 'user', email: id + '@example.org' });
+  const { User } = await import('../models/User.js');
+  t.mock.method(User, 'exists', async () => ({ _id: userId }));
   const hit = async (bearer: string, limiter: typeof aiLimiter) => {
     const request = { headers: { authorization: 'Bearer ' + bearer }, ip: '192.0.2.6' } as Request;
     let code = 200;
@@ -415,7 +417,7 @@ it('applies separate limits to verified students behind the same IP and keeps an
       setHeader() {}, status(status: number) { code = status; return this; }, send() {},
     } as unknown as Response;
     const identify = limiter === generalLimiter ? optionalAuthenticate : authenticate;
-    identify(request, response, error => { if (error) throw error; });
+    await identify(request, response, error => { if (error) throw error; });
     await limiter(request, response, error => { if (error) throw error; });
     return { code, key: keyByUserOrIp(request) };
   };

@@ -37,8 +37,13 @@ export const registerSchema = z.object({
   email: z.string().trim().email().max(254),
   password: z
     .string()
-    .max(128, 'Password must be at most 128 characters')
+    .max(72, 'Password must be at most 72 characters')
     .regex(PASSWORD_REGEX, 'Password must be 8+ chars with upper, lower, number, special'),
+});
+
+export const forgotPasswordSchema = registerSchema.pick({ email: true });
+export const resetPasswordSchema = registerSchema.pick({ password: true }).extend({
+  token: z.string().regex(/^[a-f0-9]{64}$/, 'Invalid reset link'),
 });
 
 export const loginSchema = z.object({
@@ -102,18 +107,21 @@ async function issueSession(
       success: true,
       data: {
         requiresTwoFactor: true,
-        twoFactorToken: generateTwoFactorToken(user._id.toString()),
+        twoFactorToken: generateTwoFactorToken(user._id.toString(), user.sessionVersion),
         user: serializeUser(user),
       },
     });
     return;
   }
 
-  const payload = { userId: user._id.toString(), email: user.email, role: user.role };
+  const payload = { userId: user._id.toString(), email: user.email, role: user.role, sessionVersion: user.sessionVersion };
   const accessToken = generateAccessToken(payload);
   const refreshToken = generateRefreshToken(payload);
-  user.refreshToken = refreshToken;
-  await user.save();
+  // A password reset may have finished while the password or second factor was being checked.
+  const issued = await User.updateOne(
+    { _id: user._id, sessionVersion: user.sessionVersion ?? null }, { $set: { refreshToken } }
+  );
+  if (!issued.matchedCount) throw new AppError('Please sign in again.', 401);
 
   const csrfToken = generateCsrfToken();
   setAuthCookies(res, refreshToken, csrfToken);
@@ -176,7 +184,7 @@ export async function register(req: Request, res: Response, next: NextFunction):
 export async function login(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {
     const { email, password } = req.body;
-    const user = await User.findOne({ email }).select('+password +refreshToken +totpSecret');
+    const user = await User.findOne({ email }).select('+password +sessionVersion');
 
     if (!user) throw new AppError('Invalid credentials', 401);
     if (user.isLocked) throw new AppError('Account locked. Try again in 15 minutes.', 429);
@@ -220,7 +228,7 @@ export async function googleAuth(req: Request, res: Response, next: NextFunction
     const payload = ticket.getPayload();
     if (!payload?.email) throw new AppError('Invalid Google token', 401);
 
-    let user = await User.findOne({ email: payload.email }).select('+refreshToken +totpSecret');
+    let user = await User.findOne({ email: payload.email }).select('+sessionVersion');
 
     if (!user) {
       user = await User.create({
@@ -253,16 +261,19 @@ export async function refresh(req: Request, res: Response, next: NextFunction): 
     } catch {
       throw new AppError('Invalid or expired refresh token', 401);
     }
-    const user = await User.findById(payload.userId).select('+refreshToken');
-    if (!user || user.refreshToken !== refreshToken) {
+    const user = await User.findById(payload.userId).select('+refreshToken +sessionVersion');
+    if (!user || user.refreshToken !== refreshToken || user.sessionVersion !== payload.sessionVersion) {
       throw new AppError('Invalid refresh token', 401);
     }
 
-    const newPayload = { userId: user._id.toString(), email: user.email, role: user.role };
+    const newPayload = { userId: user._id.toString(), email: user.email, role: user.role, sessionVersion: user.sessionVersion };
     const accessToken = generateAccessToken(newPayload);
     const newRefreshToken = generateRefreshToken(newPayload);
-    user.refreshToken = newRefreshToken;
-    await user.save();
+    const rotated = await User.updateOne(
+      { _id: user._id, refreshToken, sessionVersion: user.sessionVersion ?? null },
+      { $set: { refreshToken: newRefreshToken } }
+    );
+    if (!rotated.matchedCount) throw new AppError('Invalid refresh token', 401);
 
     const csrfToken = generateCsrfToken();
     setAuthCookies(res, newRefreshToken, csrfToken);
@@ -380,8 +391,9 @@ export async function enableTwoFactor(req: Request, res: Response, next: NextFun
 export async function verifyTwoFactor(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {
     const { twoFactorToken, code } = req.body;
-    const { userId } = verifyTwoFactorToken(twoFactorToken);
-    const user = await User.findById(userId).select('+totpSecret +refreshToken');
+    const { userId, sessionVersion } = verifyTwoFactorToken(twoFactorToken);
+    const user = await User.findById(userId).select('+totpSecret +sessionVersion');
+    if (user?.sessionVersion !== sessionVersion) throw new AppError('Please sign in again.', 401);
     if (!user?.totpSecret || !user.totpEnabled) {
       throw new AppError('Two-factor authentication not configured', 400);
     }

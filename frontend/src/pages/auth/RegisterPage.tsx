@@ -3,6 +3,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
+import { passwordSchema, passwordGuide } from './passwordRules';
 import { AuthFrame } from './AuthFrame';
 import { ArrowRight } from 'lucide-react';
 import { toast } from 'sonner';
@@ -15,10 +16,7 @@ import { getErrorMessage } from '@/services/api';
 const schema = z.object({
   name: z.string().min(2, 'Name must be at least 2 characters'),
   email: z.string().email('Invalid email'),
-  password: z
-    .string()
-    .min(8, 'Minimum 8 characters')
-    .regex(/^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[@$!%*?&])/, 'Add an uppercase letter, a lowercase letter, a number and a symbol from the list below.'),
+  password: passwordSchema,
 });
 
 type FormData = z.infer<typeof schema>;
@@ -55,7 +53,7 @@ export default function RegisterPage() {
           <Input label="Password" type="password" autoComplete="new-password" placeholder="Create a password"
             aria-describedby="password-guide" error={errors.password?.message} {...register('password')} />
           <p className="mt-2 text-xs leading-relaxed text-text-muted" id="password-guide">
-            Use 8 or more characters, including uppercase and lowercase letters, a number and a symbol (@ $ ! % * ? &amp;).
+            {passwordGuide}
           </p>
         </div>
         <Button type="submit" className="w-full" loading={loading}>Create account <ArrowRight size={17} /></Button>

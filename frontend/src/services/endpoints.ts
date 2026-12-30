@@ -25,6 +25,9 @@ export const authApi = {
     api.post<ApiResponse<AuthResponse>>('/auth/register', data),
   login: (data: { email: string; password: string }) =>
     api.post<ApiResponse<AuthResponse>>('/auth/login', data),
+  forgotPassword: (email: string) => api.post('/auth/forgot-password', { email }, { timeout: 15_000 }),
+  resetPassword: (token: string, password: string) =>
+    api.post('/auth/reset-password', { token, password }, { timeout: 20_000 }),
   google: (credential: string) =>
     api.post<ApiResponse<AuthResponse>>('/auth/google', { credential }),
   verifyTwoFactor: (data: { twoFactorToken: string; code: string }) =>

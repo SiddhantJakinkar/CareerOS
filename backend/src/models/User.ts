@@ -16,6 +16,10 @@ export interface IUser extends Document {
   failedLoginAttempts: number;
   lockUntil?: Date;
   refreshToken?: string;
+  sessionVersion?: number;
+  passwordResetHash?: string;
+  passwordResetExpires?: Date;
+  passwordResetRequestedAt?: Date;
   createdAt: Date;
   updatedAt: Date;
   isLocked: boolean;
@@ -38,10 +42,15 @@ const userSchema = new Schema<IUser>(
     failedLoginAttempts: { type: Number, default: 0 },
     lockUntil: { type: Date },
     refreshToken: { type: String, select: false },
+    sessionVersion: { type: Number, select: false },
+    passwordResetHash: { type: String, select: false },
+    passwordResetExpires: { type: Date, select: false },
+    passwordResetRequestedAt: { type: Date, select: false },
   },
   { timestamps: true }
 );
 
+userSchema.index({ passwordResetHash: 1 }, { unique: true, sparse: true });
 userSchema.index({ emailVerificationToken: 1 }, { sparse: true });
 
 userSchema.virtual('isLocked').get(function (this: IUser) {
